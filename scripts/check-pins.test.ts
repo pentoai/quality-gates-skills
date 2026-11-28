@@ -1,0 +1,196 @@
+/**
+ * Tests for the pin report. `fetch` is stubbed, so nothing touches the network.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { type Env, exitCode, parsePins, run } from "./check-pins.ts";
+
+const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+const root = mkdtempSync(join(tmpdir(), "pins-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+function project(files: Record<string, string>): string {
+	const dir = mkdtempSync(join(root, "t-"));
+	for (const [name, content] of Object.entries(files)) {
+		mkdirSync(dirname(join(dir, name)), { recursive: true });
+		writeFileSync(join(dir, name), content);
+	}
+	return dir;
+}
+
+const fragment = (deps: string) =>
+	`{\n\t"scripts": {},\n\t"devDependencies": {\n${deps}\n\t}\n}\n`;
+
+function stub(
+	latest: Record<string, string>,
+	fail: string[] = [],
+): typeof fetch {
+	return (async (url: string) => {
+		if (fail.some((part) => url.includes(part)))
+			throw new Error("network down");
+		const hit = Object.entries(latest).find(([part]) => url.includes(part));
+		if (!hit) return new Response("{}", { status: 404 });
+		return Response.json({ version: hit[1], tag_name: `v${hit[1]}` });
+	}) as typeof fetch;
+}
+
+async function report(dir: string, env: Env, args: string[] = []) {
+	const lines: string[] = [];
+	const log = console.log;
+	console.log = (text: string) => lines.push(text);
+	try {
+		const code = await run(args, dir, env);
+		return { code, out: lines.join("\n") };
+	} finally {
+		console.log = log;
+	}
+}
+
+const rowFor = (out: string, pin: string) =>
+	out.split("\n").find((l) => l.startsWith(pin));
+
+describe("check-pins", () => {
+	test("marks a pin outdated and shows file:line", async () => {
+		const dir = project({
+			"p/package-fragment.json": fragment('\t\t"foo": "1.0.0"'),
+		});
+		const { out, code } = await report(dir, {
+			fetch: stub({ "/foo/": "1.2.0" }),
+			token: undefined,
+		});
+		const row = rowFor(out, "foo") ?? "";
+		assert.match(
+			row,
+			/package-fragment\.json:4\s+1\.0\.0\s+1\.2\.0\s+outdated/,
+		);
+		assert.equal(code, 0);
+	});
+
+	test("marks a current pin ok", async () => {
+		const dir = project({
+			"p/package-fragment.json": fragment('\t\t"foo": "1.2.0"'),
+		});
+		const { out } = await report(dir, {
+			fetch: stub({ "/foo/": "1.2.0" }),
+			token: undefined,
+		});
+		assert.match(rowFor(out, "foo") ?? "", /\bok$/);
+	});
+
+	test("one failed lookup is unknown with the reason; other rows still report", async () => {
+		const dir = project({
+			"p/package-fragment.json": fragment(
+				'\t\t"foo": "1.0.0",\n\t\t"bar": "2.0.0"',
+			),
+		});
+		const env = {
+			fetch: stub({ "/foo/": "1.0.0", "/bar/": "3.0.0" }, ["/bar/"]),
+			token: undefined,
+		};
+		const { out, code } = await report(dir, env);
+		assert.match(rowFor(out, "bar") ?? "", /unknown \(network down\)/);
+		assert.match(rowFor(out, "foo") ?? "", /\bok$/);
+		assert.equal(code, 0);
+	});
+
+	test("action rows are unknown without a token", async () => {
+		const dir = project({
+			"p/github/workflows/verify.yml": `      - uses: actions/checkout@${sha} # v7.0.1\n`,
+		});
+		const { out, code } = await report(dir, {
+			fetch: stub({}),
+			token: undefined,
+		});
+		assert.match(
+			rowFor(out, "actions/checkout") ?? "",
+			/unknown \(rate-limited\/no token\)/,
+		);
+		assert.equal(code, 0);
+	});
+
+	test("action rows are unknown when GitHub rate-limits", async () => {
+		const dir = project({
+			"p/github/workflows/verify.yml": `      - uses: actions/checkout@${sha} # v7.0.1\n`,
+		});
+		const limited = (async () =>
+			new Response("{}", {
+				status: 403,
+				headers: { "x-ratelimit-remaining": "0" },
+			})) as typeof fetch;
+		const { out } = await report(dir, { fetch: limited, token: "t" });
+		assert.match(
+			rowFor(out, "actions/checkout") ?? "",
+			/unknown \(rate-limited\/no token\)/,
+		);
+	});
+
+	test("an action with a token compares the release tag", async () => {
+		const dir = project({
+			"p/github/workflows/verify.yml": `      - uses: actions/checkout@${sha} # v7.0.1\n`,
+		});
+		const env = { fetch: stub({ "actions/checkout": "7.1.0" }), token: "t" };
+		const { out } = await report(dir, env);
+		assert.match(
+			rowFor(out, "actions/checkout") ?? "",
+			/verify\.yml:1\s+7\.0\.1\s+7\.1\.0\s+outdated/,
+		);
+	});
+
+	test("cccc and jscpd pins are read", async () => {
+		const dir = project({
+			"p/scripts/cccc-install.ts": 'const x = 1;\nconst version = "1.8.4";\n',
+			"p/.pre-commit-config.yaml": "deps: [jscpd@5.4.2]\n",
+		});
+		const env = {
+			fetch: stub({ "moznion/cccc": "1.9.0", "/jscpd/": "5.4.2" }),
+			token: undefined,
+		};
+		const { out } = await report(dir, env);
+		assert.match(
+			rowFor(out, "cccc") ?? "",
+			/cccc-install\.ts:2\s+1\.8\.4\s+1\.9\.0\s+outdated/,
+		);
+		assert.match(rowFor(out, "jscpd") ?? "", /\bok$/);
+	});
+
+	test("lists a pin line it cannot read as unparsed with file:line", () => {
+		const found = parsePins(
+			"a/verify.yml",
+			`x\n      - uses: actions/checkout@v4\n`,
+		);
+		assert.deepEqual(found, [
+			{
+				file: "a/verify.yml",
+				line: 2,
+				text: "      - uses: actions/checkout@v4",
+			},
+		]);
+	});
+
+	test("a range version in devDependencies is unparsed in the table", async () => {
+		const dir = project({
+			"p/package-fragment.json": fragment('\t\t"foo": "^1.0.0"'),
+		});
+		const { out } = await report(dir, { fetch: stub({}), token: undefined });
+		assert.match(out, /package-fragment\.json:4\s+-\s+-\s+unparsed/);
+	});
+
+	test("--strict exits 1 on outdated or unknown rows only", async () => {
+		const dir = project({
+			"p/package-fragment.json": fragment('\t\t"foo": "1.0.0"'),
+		});
+		const old = { fetch: stub({ "/foo/": "2.0.0" }), token: undefined };
+		const current = { fetch: stub({ "/foo/": "1.0.0" }), token: undefined };
+		assert.equal((await report(dir, old, ["--strict"])).code, 1);
+		assert.equal((await report(dir, current, ["--strict"])).code, 0);
+		assert.equal(
+			(await report(dir, { fetch: stub({}), token: undefined }, ["--strict"]))
+				.code,
+			1,
+		);
+		assert.equal(exitCode([], true), 0);
+	});
+});
