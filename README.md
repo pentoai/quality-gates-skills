@@ -113,6 +113,10 @@ refused.
 when a reference's template table misses a file, or when a pin or ignore list differs. Change
 those together.
 
+To release, bump `version` in `.claude-plugin/plugin.json`, add a `## [x.y.z] - YYYY-MM-DD`
+heading for it at the top of `CHANGELOG.md`, and run `pnpm check`. The check fails when the
+version has no heading.
+
 `scripts/test-fixtures.sh [typescript|python|mixed]` does that against the repos in
 `fixtures/`, and the `fixtures` workflow runs it on every pull request. It needs network,
 Node 24, pnpm and uv. Run it before you open a pull request; a template change that breaks it
