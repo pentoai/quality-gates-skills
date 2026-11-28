@@ -4,7 +4,8 @@
  *    names an existing file;
  * 2. the thresholds in the templates equal the Default column in SKILL.md and README.md;
  * 3. the jscpd and cccc versions agree wherever they are pinned;
- * 4. every tool's ignore list holds `.agents` and `.claude`.
+ * 4. every tool's ignore list holds `.agents` and `.claude`;
+ * 5. CHANGELOG.md has a heading for the plugin.json version.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -295,11 +296,45 @@ function checkIgnores(): void {
 	}
 }
 
+// 5. Changelog.
+
+function checkChangelog(): void {
+	const manifest = ".claude-plugin/plugin.json";
+	let version: unknown;
+	try {
+		version = json(manifest).version;
+	} catch {
+		fail(`${manifest}: missing or not valid JSON`);
+		return;
+	}
+	if (typeof version !== "string" || version === "") {
+		fail(`${manifest}: no "version" field`);
+		return;
+	}
+	let changelog: string;
+	try {
+		changelog = read("CHANGELOG.md");
+	} catch {
+		fail(`CHANGELOG.md: missing, so version ${version} has no entry`);
+		return;
+	}
+	const heading = new RegExp(
+		`^## \\[${version.replaceAll(".", "\\.")}\\] - \\d{4}-\\d{2}-\\d{2}$`,
+		"m",
+	);
+	if (!heading.test(changelog)) {
+		fail(
+			`CHANGELOG.md: no "## [${version}] - YYYY-MM-DD" heading for plugin.json version ${version}`,
+		);
+	}
+}
+
 checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
 checkVersions();
 checkIgnores();
+checkChangelog();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);
