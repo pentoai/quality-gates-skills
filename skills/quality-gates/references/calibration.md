@@ -43,6 +43,7 @@ Python:
 | Coverage | `uv run pytest --cov-fail-under=0` | total and per-file % |
 | vulture | `uv run vulture` | each finding |
 | deptry | `uv run deptry .` | each finding |
+| import-linter | `uv run lint-imports` | the "broken" count and each contract name |
 | mypy strict | `uv run mypy` with `strict = true`, then without | the error count in the last line |
 
 ## 3. Choose thresholds
@@ -86,6 +87,13 @@ Python:
   count in the quality-gates section of the agent instructions. A new violation still fails.
   After each fix, rerun the baseline command so the file only shrinks. Or fill `LAYERS` only
   with the layers that are already clean.
+- **import-linter:** the default is 0 broken contracts. When the repo already has violations,
+  break the cycle (move the shared code into a lower module). When there are too many to fix
+  now, list each known import in `ignore_imports` of the broken contract
+  (`"your_package.a -> your_package.b"`), with a comment giving the reason and the count in
+  the quality-gates section of the agent instructions. A new violation still fails. Remove
+  entries as they are fixed; never add one to land a change. Or fill `layers` only with the
+  layers that are already clean.
 - **tsc strict flags:** add `strict` first. Add `noUncheckedIndexedAccess` only if its error
   count is small enough to fix now or the user agrees to fix them; it is the most valuable and
   the noisiest. The rest (`noFallthroughCasesInSwitch`, `noImplicitOverride`,

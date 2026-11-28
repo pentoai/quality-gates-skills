@@ -60,3 +60,24 @@ ignore_decorators = ["@pytest.fixture"]
 known_first_party = ["your_package"]
 # Installed agent skills are not project code.
 extend_exclude = ['\.agents', '\.claude']
+
+# Architecture gate (import-linter): fails on import cycles and on imports that point up the
+# layer stack. Run by `uv run lint-imports`, the pre-commit hook and CI.
+#
+# `layers` is the placeholder to fill in: module names under the root package, ordered from
+# the top layer to the bottom one, for example ["app", "services", "domain"]. A layer may
+# import the layers below it, never one above. With `layers` left empty the layers contract
+# checks nothing and only the acyclic contract can fail.
+[tool.importlinter]
+root_package = "your_package"
+
+[[tool.importlinter.contracts]]
+name = "No import cycles between sibling modules"
+type = "acyclic_siblings"
+ancestors = ["your_package"]
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+containers = ["your_package"]
+layers = []

@@ -34,6 +34,11 @@ jobs:
       - name: pre-commit
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
+      # Already part of the pre-commit run above; a named step makes a boundary failure easy to
+      # find in the log.
+      - name: import-linter
+        run: uv run lint-imports
+
       # A pull request should not add duplication, even under the threshold. Reported as a
       # warning: flip continue-on-error to false to make new clones fail the check.
       - name: jscpd new clones

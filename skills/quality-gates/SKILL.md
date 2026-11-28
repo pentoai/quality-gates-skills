@@ -17,7 +17,7 @@ that breaks formatting, types, tests, complexity, duplication or dead-code rules
 | Tests and coverage | Vitest + `@vitest/coverage-v8` | pytest + pytest-cov | 85% in logic layers |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
 | Duplication | jscpd | jscpd | 5%, plus new clones on PRs (warning) |
-| Import boundaries | dependency-cruiser | | 0 cycles, 0 layer violations (layers set per repo) |
+| Import boundaries | dependency-cruiser | import-linter | 0 cycles, 0 layer violations (layers set per repo) |
 | Dead code | knip (files, exports) | vulture (60% confidence) | 0 findings |
 | Dependencies | knip | deptry | 0 findings |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
@@ -110,7 +110,7 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 1. **Detect what is installed.** TypeScript: `biome.json`, `vitest.config.ts`, `fta.json`,
    `cccc.toml`, `knip.json`, `.jscpd.json`, the `verify` and `metrics:*` scripts, `.husky/`,
    `.github/workflows/verify.yml`. Python: the `[tool.ruff]`, `[tool.mypy]`,
-   `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]` and `[tool.deptry]` tables,
+   `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]`, `[tool.deptry]` and `[tool.importlinter]` tables,
    `.pre-commit-config.yaml`, `.jscpd.json`, `verify.yml`.
 2. **Flag what is missing** against the template set in the language's reference (the
    "Template | Destination | Adapt" table) and the gate table above: for example no knip,

@@ -55,7 +55,7 @@ apply_typescript() { # <dir>
 apply_python() { # <repo> <project dir> <package>
 	local repo="$1" proj="$2" pkg="$3"
 	cd "$proj"
-	uv add --dev ruff mypy pytest pytest-cov complexipy vulture deptry pre-commit
+	uv add --dev ruff mypy pytest pytest-cov complexipy vulture deptry import-linter==2.17 pre-commit
 	{ echo; sed "s/your_package/$pkg/g" "$TPL/python/pyproject-fragment.toml"; } >> pyproject.toml
 	printf '.coverage\nhtmlcov/\n' >> "$repo/.gitignore"
 	cp "$TPL/python/.pre-commit-config.yaml" "$repo/"
@@ -71,7 +71,7 @@ merge_mixed_config() { # <repo>
 	cd "$1"
 	sed -E -i \
 		-e 's|entry: uv run ruff|entry: uv run --project backend ruff|' \
-		-e 's|entry: uv run (mypy\|pytest\|complexipy\|vulture\|deptry)|entry: uv run --directory backend \1|' \
+		-e 's|entry: uv run (mypy\|pytest\|complexipy\|vulture\|deptry\|lint-imports)|entry: uv run --directory backend \1|' \
 		-e 's|^( +)types_or: \[python, pyi\]|&\n\1files: ^backend/|' \
 		-e '/- id: jscpd/,$d' .pre-commit-config.yaml
 	echo 'uv run --project backend pre-commit run' >> .husky/pre-commit
@@ -185,6 +185,24 @@ assert_cycle_step_needs_rule() { # <repo>
 	git clean -fdq src
 }
 
+# Python twin of assert_boundary_refused: copy a violation set into the package, expect
+# `uv run lint-imports` to exit non-zero naming the broken contract, and remove it again.
+assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
+	local repo="$1" contract="$2" set="$3" layers="$4"
+	cd "$repo"
+	cp -r "$PY_VIOLATIONS_DIR/$set"/. src/demo_app/
+	cp pyproject.toml "$WORK/pyproject.bak"
+	sed -i "s|^layers = \[\]|layers = [$layers]|" pyproject.toml
+	if uv run lint-imports > "$WORK/imports.log" 2>&1; then
+		cat "$WORK/imports.log"
+		fail "import-linter accepted the $set violation"
+	fi
+	grep -q "$contract BROKEN" "$WORK/imports.log" || { cat "$WORK/imports.log"; fail "output has no broken '$contract' for $set"; }
+	echo "refused as expected: $set ($contract)"
+	cp "$WORK/pyproject.bak" pyproject.toml
+	git clean -fdq src
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -205,6 +223,8 @@ test_typescript() {
 
 test_python() {
 	local repo; repo="$(new_repo python)"
+	PY_VIOLATIONS_DIR="$WORK/py-violations"
+	mv "$repo/violations" "$PY_VIOLATIONS_DIR"
 	step "python: apply templates"; (apply_python "$repo" "$repo" demo_app)
 	cd "$repo"
 	git add -A
@@ -213,6 +233,11 @@ test_python() {
 	check_python_gates "$repo" .
 	step "python: good commit passes, bad commit is refused"
 	commit_clean "$repo"
+	step "python: clean fixture passes the boundary gate"
+	(cd "$repo" && uv run lint-imports)
+	step "python: import cycle and layer violation are refused"
+	assert_py_boundary_refused "$repo" "No import cycles between sibling modules" cycle ''
+	assert_py_boundary_refused "$repo" Layers layers '"ui", "lib"'
 	assert_bad_commit_refused "$repo" src/demo_app/noisy.py "$PY_BAD"
 }
 
