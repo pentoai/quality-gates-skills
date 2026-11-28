@@ -1,1 +1,2 @@
+pnpm metrics:deps
 pnpm build

@@ -9,7 +9,8 @@ Pin exact versions (`-E`) so every machine and CI run the same tool versions:
 
 ```sh
 pnpm add -D -E @biomejs/biome typescript vitest @vitest/coverage-v8 \
-  fta-cli jscpd knip husky lint-staged @types/node
+  fta-cli jscpd knip dependency-cruiser@18.9.0 @swc/core@1.16.22 husky lint-staged \
+  @types/node
 pnpm exec biome migrate --write   # aligns biome.json's $schema with the installed version
 ```
 
@@ -28,6 +29,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `cccc.toml` | `cccc.toml` | `exclude` |
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
+| `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` |
 | `scripts/cccc-install.ts`, `scripts/cccc-check.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
@@ -36,6 +38,11 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 
 Then:
 
+- `@swc/core` is there because dependency-cruiser cannot read TypeScript 7 through `typescript`;
+  knip lists it in `ignoreDependencies` because only dependency-cruiser loads it, and it
+  does not need its install script. pnpm stops on unreviewed build scripts, so decline it
+  before the install above: `allowBuilds: { "@swc/core": false }` in `pnpm-workspace.yaml` (create
+  the file when missing).
 - Add `.cccc.cache` and `/coverage` to `.gitignore`.
 - `pnpm/action-setup` in `verify.yml` reads the pnpm version from `package.json`: add
   `"packageManager": "pnpm@<version>"` (from `pnpm --version`) when it is missing, then run

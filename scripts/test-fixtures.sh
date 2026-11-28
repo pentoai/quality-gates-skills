@@ -28,7 +28,7 @@ new_repo() { # <fixture> -> prints the repo dir
 # references/typescript.md
 apply_typescript() { # <dir>
 	cd "$1"
-	cp "$TPL"/typescript/{biome.json,fta.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
+	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
 	cp -r "$TPL/typescript/scripts" scripts
 	mkdir -p .husky .github/workflows
 	cp "$TPL"/typescript/husky/* .husky/
@@ -43,8 +43,9 @@ apply_typescript() { # <dir>
 		fs.writeFileSync("package.json", JSON.stringify(pkg, null, "\t") + "\n");
 	' "$TPL/typescript/package-fragment.json"
 	cat "$TPL/typescript/quality-gates.md" >> AGENTS.md
+	printf 'allowBuilds:\n  "@swc/core": false\n' > pnpm-workspace.yaml
 	pnpm add -D -E @biomejs/biome typescript vitest @vitest/coverage-v8 \
-		fta-cli jscpd knip husky lint-staged @types/node
+		fta-cli jscpd knip dependency-cruiser@18.9.0 @swc/core@1.16.22 husky lint-staged @types/node
 	pnpm exec biome migrate --write
 	pnpm run prepare
 	pnpm lint:fix
@@ -148,12 +149,37 @@ check_python_gates() { # <repo> <project dir>
 	step "pre-commit run --all-files"; uv run --project "$2" pre-commit run --all-files
 }
 
+# The violation files sit outside src/ so the clean fixture passes; copy them in, expect
+# dependency-cruiser to refuse them with the named rule, and remove them again.
+assert_boundary_refused() { # <repo> <rule> <fixture dir> <layers>
+	local repo="$1" rule="$2" set="$3" layers="$4"
+	cd "$repo"
+	cp -r "$VIOLATIONS_DIR/$set"/. src/
+	cp .dependency-cruiser.cjs "$WORK/depcruise.bak"
+	sed -i "s|^const LAYERS = \[\];|const LAYERS = [$layers];|" .dependency-cruiser.cjs
+	if pnpm metrics:deps > "$WORK/deps.log" 2>&1; then
+		cat "$WORK/deps.log"
+		fail "dependency-cruiser accepted the $set violation"
+	fi
+	grep -q "$rule" "$WORK/deps.log" || { cat "$WORK/deps.log"; fail "output has no $rule for $set"; }
+	echo "refused as expected: $set ($rule)"
+	cp "$WORK/depcruise.bak" .dependency-cruiser.cjs
+	git clean -fdq src
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
+	VIOLATIONS_DIR="$WORK/violations"
+	mv "$repo/violations" "$VIOLATIONS_DIR"
 	step "typescript: apply templates"; (apply_typescript "$repo")
 	check_typescript_gates "$repo"
 	step "typescript: good commit passes, bad commit is refused"
 	commit_clean "$repo"
+	step "typescript: clean fixture passes the boundary gate"
+	(cd "$repo" && pnpm metrics:deps)
+	step "typescript: import cycle and layer violation are refused"
+	assert_boundary_refused "$repo" no-circular cycle ''
+	assert_boundary_refused "$repo" layer-violation layers '"^src/ui", "^src/lib"'
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 }
 
