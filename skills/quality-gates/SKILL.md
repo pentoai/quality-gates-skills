@@ -173,3 +173,6 @@ Fix the code, not the gate. The rules are in the language's `quality-gates.md` (
 copies into the repo's agent instructions): split complex functions and files, extract
 duplicated logic, delete dead code, and add tests for changed logic. Raise a threshold only when
 the user asks, in its own commit, with the reason.
+
+For each gate's typical failure, fix and forbidden shortcut, see "Fixing a failing gate" in
+`references/calibration.md`.
