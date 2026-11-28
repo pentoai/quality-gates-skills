@@ -124,6 +124,17 @@ version has no heading.
 Node 24, pnpm and uv. Run it before you open a pull request; a template change that breaks it
 is not ready.
 
+`pnpm pins` reports which pins in `skills/quality-gates/templates` are older than the latest
+release: npm devDependencies, jscpd, the cccc version and GitHub Actions pinned by SHA. It
+prints a table of pin, file:line, pinned version, latest version and status (`ok`,
+`outdated`, `unknown` or `unparsed`). It is report-only and is not part of `pnpm check` or
+CI. It exits 0 unless you pass `--strict`, which exits 1 when a row is outdated or unknown.
+Action lookups need a token: run `GITHUB_TOKEN=$(gh auth token) pnpm pins`, or export any
+token that can read public repositories. Without one, or when GitHub rate-limits, action
+rows show `unknown (rate-limited/no token)`. For cccc it compares versions only and does not
+check the checksum, so update the checksum by hand. Python package pins (ruff, mypy,
+pre-commit revs) are out of scope.
+
 CI runs `pnpm check` (Biome, `tsc --noEmit`, and a parse of every JSON, YAML and TOML
 template) plus actionlint on the `verify.yml` templates. Run `pnpm install && pnpm check`
 before you push. It does not replace trying the template on a real project.
