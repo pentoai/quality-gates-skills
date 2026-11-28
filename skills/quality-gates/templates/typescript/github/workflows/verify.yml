@@ -35,12 +35,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Includes `pnpm metrics:deps`: a circular or cross-layer import fails here.
       - name: pnpm verify
         run: pnpm verify
-
-      # Already part of `pnpm verify`; a separate step names a boundary failure in the checks list.
-      - name: pnpm metrics:deps
-        run: pnpm metrics:deps
 
       # Keep this step unless the host already builds every pull request (Vercel, Netlify).
       - name: pnpm build

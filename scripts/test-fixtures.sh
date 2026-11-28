@@ -167,6 +167,24 @@ assert_boundary_refused() { # <repo> <rule> <fixture dir> <layers>
 	git clean -fdq src
 }
 
+# Mutation check: with the `no-circular` rule deleted the cycle is accepted, so the cycle
+# assertion must fail. Proves the step tests the rule and not just any non-zero exit.
+assert_cycle_step_needs_rule() { # <repo>
+	local repo="$1"
+	cd "$repo"
+	cp .dependency-cruiser.cjs "$WORK/depcruise.orig"
+	perl -0pi -e 's/\t\t\{\n\t\t\tname: "no-circular".*?\n\t\t\},\n//s' .dependency-cruiser.cjs
+	! grep -q '"no-circular"' .dependency-cruiser.cjs || fail "could not remove no-circular"
+	if (assert_boundary_refused "$repo" no-circular cycle '') > "$WORK/mutation.log" 2>&1; then
+		cat "$WORK/mutation.log"
+		fail "the cycle step still passed with no-circular removed"
+	fi
+	grep -q "accepted the cycle violation" "$WORK/mutation.log" || { cat "$WORK/mutation.log"; fail "cycle step failed for another reason"; }
+	echo "cycle step fails without no-circular, as expected"
+	cp "$WORK/depcruise.orig" .dependency-cruiser.cjs
+	git clean -fdq src
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -180,6 +198,8 @@ test_typescript() {
 	step "typescript: import cycle and layer violation are refused"
 	assert_boundary_refused "$repo" no-circular cycle ''
 	assert_boundary_refused "$repo" layer-violation layers '"^src/ui", "^src/lib"'
+	step "typescript: without no-circular the cycle step fails"
+	assert_cycle_step_needs_rule "$repo"
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 }
 

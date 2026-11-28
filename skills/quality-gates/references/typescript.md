@@ -8,11 +8,18 @@ root, and GitHub Actions. The variants below cover the rest. Change only what th
 Pin exact versions (`-E`) so every machine and CI run the same tool versions:
 
 ```sh
+printf 'allowBuilds:\n  "@swc/core": false\n' >> pnpm-workspace.yaml
 pnpm add -D -E @biomejs/biome typescript vitest @vitest/coverage-v8 \
   fta-cli jscpd knip dependency-cruiser@18.9.0 @swc/core@1.16.22 husky lint-staged \
   @types/node
 pnpm exec biome migrate --write   # aligns biome.json's $schema with the installed version
 ```
+
+`@swc/core` is there because dependency-cruiser cannot read TypeScript 7 through `typescript`.
+It needs no install script, and pnpm stops on unreviewed build scripts, so the first line
+declines it (`allowBuilds` in `pnpm-workspace.yaml`; append to the file when it exists, and
+run it before the `pnpm add`). knip lists it in `ignoreDependencies` because only
+dependency-cruiser loads it.
 
 In a repo that already has `typescript`, keep its major version unless the user asks to
 upgrade. Add `vite` if Vitest warns it is missing. Set `.nvmrc` to `24` when the repo has none:
@@ -29,7 +36,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `cccc.toml` | `cccc.toml` | `exclude` |
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
-| `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` |
+| `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `scripts/cccc-install.ts`, `scripts/cccc-check.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
@@ -38,11 +45,6 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 
 Then:
 
-- `@swc/core` is there because dependency-cruiser cannot read TypeScript 7 through `typescript`;
-  knip lists it in `ignoreDependencies` because only dependency-cruiser loads it, and it
-  does not need its install script. pnpm stops on unreviewed build scripts, so decline it
-  before the install above: `allowBuilds: { "@swc/core": false }` in `pnpm-workspace.yaml` (create
-  the file when missing).
 - Add `.cccc.cache` and `/coverage` to `.gitignore`.
 - `pnpm/action-setup` in `verify.yml` reads the pnpm version from `package.json`: add
   `"packageManager": "pnpm@<version>"` (from `pnpm --version`) when it is missing, then run
