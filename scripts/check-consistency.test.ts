@@ -4,6 +4,7 @@ import {
 	cpSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -15,11 +16,24 @@ import { test } from "node:test";
 const root = resolve(import.meta.dirname, "..");
 
 /** Run the check in a scratch repo that shares the docs and templates with this one. */
-function runCheck(files: Record<string, string | null>) {
+function runCheck(
+	files: Record<string, string | null>,
+	edits: Record<string, (text: string) => string> = {},
+) {
 	const dir = mkdtempSync(join(tmpdir(), "consistency-"));
 	try {
-		symlinkSync(join(root, "skills"), join(dir, "skills"));
+		if (Object.keys(edits).length > 0) {
+			cpSync(join(root, "skills"), join(dir, "skills"), { recursive: true });
+		} else {
+			symlinkSync(join(root, "skills"), join(dir, "skills"));
+		}
 		cpSync(join(root, "README.md"), join(dir, "README.md"));
+		for (const [name, edit] of Object.entries(edits)) {
+			writeFileSync(
+				join(dir, name),
+				edit(readFileSync(join(root, name), "utf8")),
+			);
+		}
 		mkdirSync(join(dir, ".claude-plugin"));
 		for (const [name, content] of Object.entries(files)) {
 			if (content !== null) writeFileSync(join(dir, name), content);
@@ -67,4 +81,51 @@ test("fails naming plugin.json when it has no version field", () => {
 	});
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /\.claude-plugin\/plugin\.json.*version/);
+});
+
+const calibration = "skills/quality-gates/references/calibration.md";
+const validFiles = {
+	".claude-plugin/plugin.json": manifest("1.2.3"),
+	"CHANGELOG.md": "## [1.2.3] - 2026-01-02\n",
+};
+
+test("fails naming the gate when a README gate has no remediation row", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| Duplication \| (?=Typical|jscpd finds).*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Duplication" has no row/);
+});
+
+test("fails naming the gate when a README gate is added without a row", () => {
+	const result = runCheck(validFiles, {
+		"README.md": (text) =>
+			text.replace(
+				"| Git hooks |",
+				"| Mutation testing | Stryker | mutmut | 0 survivors |\n| Git hooks |",
+			),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Mutation testing" has no row/);
+});
+
+test("fails naming the row when it names a gate not in the README table", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) => `${text}| Telepathy | a | b | c |\n`,
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /row "Telepathy" names a gate/);
+});
+
+test("fails naming the gate and column when a remediation cell is empty", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^(\| Types \| [^|]*\| [^|]*\|)[^|]*\|/m, "$1  |"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/gate "Types" has an empty "Forbidden shortcut" cell/,
+	);
 });

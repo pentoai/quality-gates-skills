@@ -16,7 +16,8 @@ say a change is done.
 | Dead code and dependencies | `pnpm lint:unused` (knip) | an unused file, export or dependency |
 | Build | `pnpm build` (pre-push) | the build fails |
 
-When a gate fails, fix the code, not the gate:
+When a gate fails, fix the code, not the gate. The fix and the forbidden shortcut for each gate
+are in "Fixing a failing gate" in `references/calibration.md` of the quality-gates skill:
 
 - Complexity, FTA or function length: split the function or file along its responsibilities;
   extract named helpers and replace branch ladders with lookup tables or early returns.

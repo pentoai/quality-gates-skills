@@ -117,3 +117,24 @@ through.
 To find out what can be tightened now (limits lowered, coverage floors raised), run the audit
 in `SKILL.md` ("Audit an existing setup"): it measures every gate with the commands in §2 and
 proposes only tighter thresholds.
+
+## Fixing a failing gate
+
+A failing gate points at code. The cheapest move is to loosen the gate; take the fix below
+instead. A threshold or an ignore list changes only when the user asks, in its own commit,
+with the reason (§3 and §4 above).
+
+| Gate | Typical failure | Fix | Forbidden shortcut |
+| --- | --- | --- | --- |
+| Format, lint, import order | Biome or Ruff reports a style or lint error | Run the safe fixer (§1), then fix the rest by hand | Turning the rule off or adding a blanket ignore |
+| Cognitive complexity per function | A function scores above the limit | Split it along its responsibilities; use early returns and lookup tables | Raising the limit or adding `biome-ignore` / `complexipy: ignore` |
+| Cyclomatic complexity and size per function | A function has too many branches, arguments or lines | Extract named helpers; replace branch ladders with a table | Raising `max-cyclomatic`, `maxLines` or the `PLR` limits, or excluding the file |
+| Types | `tsc` or mypy reports an error | Fix the type at its source; narrow with a type guard | `any`, `as` casts, `@ts-expect-error`, `# type: ignore` or relaxing `strict` |
+| Tests and coverage | A test fails, or coverage drops below the floor | Fix the code, or add tests for the logic you changed | Lowering the floor, deleting the test or growing `omit` / `exclude` |
+| File maintainability | A file's FTA score is above `score_cap` | Split the file by responsibility | Raising `score_cap` or adding the file to `exclude_filenames` |
+| Duplication | jscpd finds clones above the threshold | Extract the shared logic once | Raising `threshold` or wrapping the clone in `jscpd:ignore` |
+| Import boundaries | A cycle, or an import from a layer above | Move the shared code into a lower module; make the import point down | Adding a rule exception, an `ignore_imports` entry or emptying `LAYERS` / `layers` |
+| Dead code and dependencies | knip, vulture or deptry reports an unused or missing item | Delete the dead code; add or remove the dependency | Adding it to `ignore` lists or lowering vulture's confidence to hide it |
+| Git hooks | A hook rejects the commit | Read the failing gate's output and fix that gate | `git commit --no-verify` or editing the hook |
+| CI | `verify.yml` fails on a pull request | Reproduce it locally with `pnpm verify` or `uv run pre-commit run --all-files` and fix the cause | Skipping the step, `continue-on-error` or retrying until it passes |
+| One command for everything | `pnpm verify` or `pre-commit run --all-files` fails | Fix the first failing gate in the output, then rerun | Dropping a step from the command |

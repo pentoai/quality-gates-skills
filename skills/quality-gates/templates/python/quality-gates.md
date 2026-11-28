@@ -16,7 +16,8 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Dead code | `uv run vulture` | an unused function, class, variable or import |
 | Dependencies | `uv run deptry .` | an unused, missing or transitive dependency |
 
-When a gate fails, fix the code, not the gate:
+When a gate fails, fix the code, not the gate. The fix and the forbidden shortcut for each gate
+are in "Fixing a failing gate" in `references/calibration.md` of the quality-gates skill:
 
 - Complexity or size: split the function along its responsibilities; extract named helpers and
   replace branch ladders with lookup tables or early returns.

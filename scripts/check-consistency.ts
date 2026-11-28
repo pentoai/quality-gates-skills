@@ -5,7 +5,8 @@
  * 2. the thresholds in the templates equal the Default column in SKILL.md and README.md;
  * 3. the jscpd and cccc versions agree wherever they are pinned;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
- * 5. CHANGELOG.md has a heading for the plugin.json version.
+ * 5. CHANGELOG.md has a heading for the plugin.json version;
+ * 6. calibration.md has a complete remediation row for every gate in the README gate table.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -329,12 +330,64 @@ function checkChangelog(): void {
 	}
 }
 
+// 6. Remediation table.
+
+/** The cells of each data row in the first table of `section`. */
+function tableRows(section: string): string[][] {
+	return section
+		.split("\n")
+		.filter((line) => line.startsWith("|"))
+		.slice(2)
+		.map((line) =>
+			line
+				.split("|")
+				.slice(1, -1)
+				.map((cell) => cell.trim()),
+		);
+}
+
+function checkRemediation(): void {
+	const readme = read("README.md").split("## What it sets up")[1];
+	const reference = `${skill}/references/calibration.md`;
+	const heading = "## Fixing a failing gate";
+	const remediation = read(reference).split(heading)[1]?.split(/\n## /)[0];
+	if (!readme) {
+		fail("README.md: no gate table under 'What it sets up'");
+		return;
+	}
+	if (!remediation) {
+		fail(`${reference}: no "${heading}" section`);
+		return;
+	}
+	const gates = tableRows(readme.split(/\n## /)[0]).map((row) => row[0] ?? "");
+	const rows = tableRows(remediation);
+	const columns = ["Gate", "Typical failure", "Fix", "Forbidden shortcut"];
+	const named = new Set(rows.map((row) => row[0]));
+	for (const gate of gates) {
+		if (!named.has(gate))
+			fail(
+				`${reference}: gate "${gate}" has no row in "Fixing a failing gate"`,
+			);
+	}
+	for (const row of rows) {
+		if (!gates.includes(row[0] ?? ""))
+			fail(
+				`${reference}: remediation row "${row[0]}" names a gate that is not in the README gate table`,
+			);
+		columns.forEach((column, i) => {
+			if (!row[i])
+				fail(`${reference}: gate "${row[0]}" has an empty "${column}" cell`);
+		});
+	}
+}
+
 checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
 checkVersions();
 checkIgnores();
 checkChangelog();
+checkRemediation();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);
