@@ -7,10 +7,10 @@ rest. Change only what the repo needs.
 ## Install
 
 ```sh
-uv add --dev ruff mypy pytest pytest-cov complexipy vulture deptry pre-commit
+uv add --dev ruff mypy pytest pytest-cov complexipy vulture deptry import-linter==2.17 pre-commit
 ```
 
-`uv.lock` pins the exact versions for every machine and CI. jscpd is not a Python package:
+`import-linter` is pinned with `==` so a new release cannot change the gate. `uv.lock` pins the exact versions for every machine and CI. jscpd is not a Python package:
 pre-commit installs it into its own Node environment from the `jscpd` hook (it uses the
 system Node when there is one and downloads one otherwise).
 
@@ -18,7 +18,7 @@ system Node when there is one and downloads one otherwise).
 
 | Template | Destination | Adapt |
 | --- | --- | --- |
-| `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; coverage `source` to the logic layers; vulture settings per framework (below) |
+| `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; `[tool.importlinter] root_package` (set it to the import package) and the `layers` list (fill it with the package's modules, top layer first; leave it empty when none are clear yet); coverage `source` to the logic layers; vulture settings per framework (below) |
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |

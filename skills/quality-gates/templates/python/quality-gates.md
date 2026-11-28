@@ -12,6 +12,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
+| Import boundaries | `uv run lint-imports` (import-linter, `[tool.importlinter]`) | an import cycle, or an import from a layer above (layers listed in `layers`; empty by default, so only cycles fail) |
 | Dead code | `uv run vulture` | an unused function, class, variable or import |
 | Dependencies | `uv run deptry .` | an unused, missing or transitive dependency |
 
@@ -21,6 +22,8 @@ When a gate fails, fix the code, not the gate:
   replace branch ladders with lookup tables or early returns.
 - Duplication: extract the shared logic once, or accept the copy only when the two copies are
   expected to diverge.
+- import-linter: move the shared code into a lower module to break the cycle, or import
+  downward only. Do not add `ignore_imports` to land a change.
 - vulture: delete the dead code. For a name a framework calls by reflection (a route, a
   fixture, a CLI command), add its decorator to `ignore_decorators` or the name to
   `ignore_names` in `[tool.vulture]`.

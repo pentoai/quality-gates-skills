@@ -48,7 +48,7 @@ instead of loosening it.
 | Tests and coverage | [Vitest](https://vitest.dev) | [pytest](https://pytest.org) + pytest-cov | 85% in logic layers |
 | File maintainability | [FTA](https://ftaproject.dev) | | score 60 |
 | Duplication | [jscpd](https://github.com/kucherenko/jscpd) | jscpd | 5%, plus new clones on PRs |
-| Import boundaries | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) | | 0 cycles, 0 layer violations (layers set per repo) |
+| Import boundaries | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) | [import-linter](https://import-linter.readthedocs.io) | 0 cycles, 0 layer violations (layers set per repo) |
 | Dead code and dependencies | [knip](https://knip.dev) | [vulture](https://github.com/jendrikseipp/vulture), [deptry](https://deptry.com) | 0 findings |
 | Git hooks | husky + lint-staged | [pre-commit](https://pre-commit.com) | every commit |
 | CI | GitHub Actions `verify.yml` | GitHub Actions `verify.yml` | every PR and push to `main` |
@@ -100,7 +100,7 @@ skills/quality-gates/
     typescript/             biome.json, vitest.config.ts, fta.json, cccc.toml, knip.json,
                             .dependency-cruiser.cjs, .jscpd.json, husky hooks, cccc scripts,
                             verify.yml, AGENTS.md block
-    python/                 pyproject.toml fragment, .pre-commit-config.yaml, .jscpd.json,
+    python/                 pyproject.toml fragment (with import-linter contracts), .pre-commit-config.yaml, .jscpd.json,
                             verify.yml, AGENTS.md block
 .claude-plugin/             Claude Code marketplace and plugin manifests
 ```
