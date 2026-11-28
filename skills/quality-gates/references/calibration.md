@@ -30,6 +30,7 @@ TypeScript:
 | cccc | `node scripts/cccc-check.ts` | `cognitive max`, `cyclomatic max` in the summary line |
 | Coverage | `pnpm exec vitest run --coverage` with `thresholds` removed | lines and functions % per area |
 | knip | `pnpm lint:unused` | each finding |
+| dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
 | tsc strict flags | `pnpm typecheck` after each added flag | error count per flag |
 
 Python:
@@ -76,6 +77,15 @@ Python:
   `ignore`, or to vulture's `ignore_decorators`, `ignore_names` or `exclude`. Unused
   dependencies that the build really needs go in knip's `ignoreDependencies` or deptry's
   `per_rule_ignores`, with the reason in the commit message.
+- **dependency-cruiser:** the default is 0 violations. When the repo already has some, break
+  the cycle (move the shared code into a lower module). When there are too many to fix now,
+  record the count and ratchet it down with a baseline:
+  `pnpm exec depcruise-baseline src --config .dependency-cruiser.cjs` writes
+  `.dependency-cruiser-known-violations.json`; commit it, add `--ignore-known` to the
+  `metrics:deps` script so verify, the hooks and CI ignore only those violations, and write the
+  count in the quality-gates section of the agent instructions. A new violation still fails.
+  After each fix, rerun the baseline command so the file only shrinks. Or fill `LAYERS` only
+  with the layers that are already clean.
 - **tsc strict flags:** add `strict` first. Add `noUncheckedIndexedAccess` only if its error
   count is small enough to fix now or the user agrees to fix them; it is the most valuable and
   the noisiest. The rest (`noFallthroughCasesInSwitch`, `noImplicitOverride`,

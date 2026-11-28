@@ -12,9 +12,14 @@
 		"metrics:fta": "fta . --config-path fta.json",
 		"metrics:jscpd": "jscpd .",
 		"metrics:cccc": "node scripts/cccc-check.ts",
+		"metrics:deps": "depcruise src --config .dependency-cruiser.cjs",
 		"metrics:check": "pnpm metrics:fta --output-limit 10 && pnpm metrics:jscpd && pnpm metrics:cccc",
-		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm metrics:check && pnpm lint:unused",
+		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm metrics:check && pnpm metrics:deps && pnpm lint:unused",
 		"prepare": "husky && node scripts/cccc-install.ts"
+	},
+	"devDependencies": {
+		"@swc/core": "1.16.22",
+		"dependency-cruiser": "18.9.0"
 	},
 	"lint-staged": {
 		"*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"

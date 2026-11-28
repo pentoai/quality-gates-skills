@@ -35,6 +35,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Includes `pnpm metrics:deps`: a circular or cross-layer import fails here.
       - name: pnpm verify
         run: pnpm verify
 

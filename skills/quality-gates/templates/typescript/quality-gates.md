@@ -12,6 +12,7 @@ say a change is done.
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
 | Duplication | `pnpm metrics:jscpd` (`.jscpd.json`) | duplication is above `threshold` % |
 | Function complexity | `pnpm metrics:cccc` (`cccc.toml`); Biome cognitive complexity and function length | a function is above a limit |
+| Import boundaries | `pnpm metrics:deps` (dependency-cruiser, `.dependency-cruiser.cjs`) | a circular import, or an import from a layer above (layers listed in `LAYERS`; empty by default, so only cycles fail) |
 | Dead code and dependencies | `pnpm lint:unused` (knip) | an unused file, export or dependency |
 | Build | `pnpm build` (pre-push) | the build fails |
 
@@ -23,6 +24,8 @@ When a gate fails, fix the code, not the gate:
   expected to diverge.
 - knip: delete the unused export, file or dependency; add an entry or `ignore` to `knip.json`
   only for a real entry point knip cannot see.
+- Import boundaries: break the cycle by moving the shared code into a lower module; invert or
+  move the import that points up a layer. Do not add a rule exception to pass.
 - Coverage: add tests for the code you changed, or list a file in `EXTERNAL_SERVICE_DRIVERS`
   in `vitest.config.ts` only when it does nothing but drive an external service.
 

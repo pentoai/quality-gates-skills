@@ -3,3 +3,5 @@ pnpm typecheck
 pnpm test
 # FTA, jscpd and cccc: maintainability, duplication and per-function complexity.
 pnpm metrics:check
+# dependency-cruiser: circular imports and layer violations.
+pnpm metrics:deps
