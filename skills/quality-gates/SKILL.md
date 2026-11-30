@@ -154,6 +154,11 @@ to the standard of" another repo). It changes nothing until the user agrees to t
    measured value in the message ("Lower cccc cognitive max from 65 to 55: worst is now 52", "Raise the lines floor from 80 to 89: measured 92").
    Re-run the one command before each commit.
 
+   TypeScript shortcut: after `pnpm test`, `pnpm metrics:ratchet` tightens `fta.json`,
+   `cccc.toml` and the vitest coverage floors to the measured values in one go (see
+   `references/calibration.md` §4). Run it after any change that improved a metric, and
+   commit its output on its own. It never loosens, and it ignores recorded targets.
+
 ## Both languages in one repo
 
 - Git runs one pre-commit hook, so one manager owns it. With a `package.json` at the root,

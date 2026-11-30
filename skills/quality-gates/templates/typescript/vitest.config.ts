@@ -20,7 +20,7 @@ export default defineConfig({
 		],
 		coverage: {
 			provider: "v8",
-			reporter: ["text-summary"],
+			reporter: ["text-summary", "json-summary"],
 			include: ["src/lib/**/*.ts"],
 			exclude: ["**/*.test.ts", "**/*.d.ts", ...EXTERNAL_SERVICE_DRIVERS],
 			thresholds: {
