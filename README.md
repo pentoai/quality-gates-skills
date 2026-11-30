@@ -135,6 +135,12 @@ rows show `unknown (rate-limited/no token)`. For cccc it compares versions only 
 check the checksum, so update the checksum by hand. Python package pins (ruff, mypy,
 pre-commit revs) are out of scope.
 
+The `pins` workflow runs it every Monday at 06:00 UTC (and on manual dispatch) and keeps
+one issue titled `Outdated pins` in step: it opens or updates the issue with one line per
+outdated pin, reopens it if it was closed while pins are still outdated, and closes it with a
+comment once nothing is outdated. If any lookup fails the run goes red and the issue is left
+alone. You can run `pnpm pins` by hand at any time.
+
 CI runs `pnpm check` (Biome, `tsc --noEmit`, and a parse of every JSON, YAML and TOML
 template) plus actionlint on the `verify.yml` templates. Run `pnpm install && pnpm check`
 before you push. It does not replace trying the template on a real project.
