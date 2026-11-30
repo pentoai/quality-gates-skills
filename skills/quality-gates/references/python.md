@@ -35,9 +35,16 @@ Then:
 
 The template also selects `E722` (bare except), `BLE001` (blind except), `ERA001`
 (commented-out code) and `S101` (assert; exempt under `tests/`). On a repo with existing
-violations, follow `calibration.md`: delete commented-out code and narrow the exceptions
-mechanically; replace production asserts with real errors. A site that must stay gets an
-in-place `# noqa: <code>` with the reason. Do not drop a code from `extend-select`.
+violations, follow `calibration.md`. Delete commented-out code (`ruff check --select ERA001
+--fix --unsafe-fixes` does it; review the diff). Ruff has no autofix for `E722`, `BLE001` or
+`S101`: narrowing an exception is a judgement per site, so name the exception that site can
+recover from and never swap in a blanket `except Exception`; replace a production assert with
+a real error. A site that must stay gets an in-place `# noqa: <code>` with the reason. Do not
+drop a code from `extend-select`.
+
+`S101` is exempt only for `tests/**`. If the repo keeps tests elsewhere (`test_*.py` beside the
+code, `src/**/tests/`, `conftest.py`), widen that `per-file-ignores` entry to match its layout
+instead of suppressing each assert.
 
 pytest exits with code 5 when it collects no tests, which fails the hook. A repo with no tests
 gets its first test for the package's core logic in this change.

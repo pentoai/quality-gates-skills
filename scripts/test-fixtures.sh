@@ -203,24 +203,39 @@ assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
 	git clean -fdq src
 }
 
-# Anti-slop rules: each bad file must make the ruff-check hook exit non-zero and print its rule
-# code; the clean file and an assert under tests/ must pass. Removing a code from the template
-# makes the matching bad file pass, so the step fails.
+# Anti-slop rules. Ruff's defaults and other selectors can already fire E722 and friends, so a
+# refusal alone does not prove the template selects the code. Each bad file must therefore pass
+# three checks: the code is in the project's `extend-select` (read from the applied
+# pyproject.toml), `ruff --isolated --select <code>` alone refuses the file with that code in
+# its output, and the pre-commit hook exits non-zero. Removing a code from the template fails
+# the first check.
 assert_slop_refused() { # <repo> <fixture file> <rule code>
 	local repo="$1" file="$2" code="$3"
 	cd "$repo"
+	python3 -I - "$code" <<'PY' || fail "$code is not in [tool.ruff.lint] extend-select of the applied template"
+import sys, tomllib
+with open("pyproject.toml", "rb") as f:
+    selected = tomllib.load(f)["tool"]["ruff"]["lint"]["extend-select"]
+sys.exit(0 if sys.argv[1] in selected else 1)
+PY
 	cp "$PY_VIOLATIONS_DIR/slop/$file" "src/demo_app/$file"
-	if uv run pre-commit run ruff-check --files "src/demo_app/$file" > "$WORK/slop.log" 2>&1; then
+	if uv run ruff check --isolated --no-fix --select "$code" "src/demo_app/$file" > "$WORK/slop.log" 2>&1; then
 		cat "$WORK/slop.log"
-		fail "ruff accepted $file (expected $code)"
+		fail "ruff --select $code accepted $file"
 	fi
 	grep -q "$code" "$WORK/slop.log" || { cat "$WORK/slop.log"; fail "output has no $code for $file"; }
+	if uv run pre-commit run ruff-check --files "src/demo_app/$file" > "$WORK/slop.log" 2>&1; then
+		cat "$WORK/slop.log"
+		fail "the ruff-check hook accepted $file (expected $code)"
+	fi
+	grep -q "$code" "$WORK/slop.log" || { cat "$WORK/slop.log"; fail "hook output has no $code for $file"; }
 	echo "refused as expected: $file ($code)"
 	rm "src/demo_app/$file"
 }
 
 assert_slop_clean_passes() { # <repo>
 	cd "$1"
+	grep -q '"tests/\*\*" = \[.*"S101"' pyproject.toml || fail "tests/** is not exempt from S101 in pyproject.toml"
 	cp "$PY_VIOLATIONS_DIR/slop/clean.py" src/demo_app/slop_clean.py
 	cp "$PY_VIOLATIONS_DIR/slop/test_assert_in_tests.py" tests/test_slop_clean.py
 	uv run pre-commit run ruff-check --files src/demo_app/slop_clean.py tests/test_slop_clean.py \
