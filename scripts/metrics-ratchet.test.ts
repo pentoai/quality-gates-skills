@@ -113,14 +113,25 @@ function snapshot(root: string): string[] {
 }
 
 describe("tightening", () => {
-	test("fta.json: lowers score_cap to the highest score", () => {
+	test("fta.json: lowers score_cap to the highest score rounded up", () => {
 		const root = project({ fta: 41.25 });
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
-		assert.match(result.stdout, /^fta\.json: score_cap 60 -> 41\.25$/m);
+		assert.match(result.stdout, /^fta\.json: score_cap 60 -> 42$/m);
 		assert.equal(
 			readFileSync(join(root, "fta.json"), "utf8"),
-			FTA.replace("60", "41.25"),
+			FTA.replace("60", "42"),
+		);
+	});
+
+	test("fta.json: an integer score is written as is", () => {
+		const root = project({ fta: 41 });
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^fta\.json: score_cap 60 -> 41$/m);
+		assert.equal(
+			readFileSync(join(root, "fta.json"), "utf8"),
+			FTA.replace("60", "41"),
 		);
 	});
 
@@ -155,6 +166,18 @@ describe("tightening", () => {
 describe("never loosens", () => {
 	test("fta.json: a worse score leaves it untouched", () => {
 		const root = project({ fta: 75 });
+		const before = snapshot(root);
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(snapshot(root), before);
+		assert.match(result.stdout, /nothing changed/);
+	});
+
+	test("fta.json: a cap tighter than the rounded score is kept", () => {
+		const root = project(
+			{ fta: 41.25 },
+			{ "fta.json": FTA.replace("60", "41") },
+		);
 		const before = snapshot(root);
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
@@ -198,6 +221,26 @@ describe("never loosens", () => {
 	});
 });
 
+describe("missing keys", () => {
+	test("warn on stderr naming the file and key, and exit 0", () => {
+		const root = project(
+			{ fta: 10, cognitive: 5, lines: 99 },
+			{
+				"fta.json": "{}\n",
+				"cccc.toml": "\n",
+				"vitest.config.ts": "export {};\n",
+			},
+		);
+		const before = snapshot(root);
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stderr, /fta\.json: no score_cap/);
+		assert.match(result.stderr, /cccc\.toml: no max-cognitive/);
+		assert.match(result.stderr, /vitest\.config\.ts: no coverage thresholds/);
+		assert.deepEqual(snapshot(root), before);
+	});
+});
+
 describe("failures write nothing", () => {
 	const improved = { fta: 10, cognitive: 5, lines: 99 };
 
@@ -228,6 +271,21 @@ describe("failures write nothing", () => {
 	test("unparseable cccc.toml", () => {
 		const root = project(improved, { "cccc.toml": 'max-cognitive = "high"\n' });
 		expectFailure(root, "cccc.toml");
+	});
+
+	test("several coverage thresholds in vitest.config.ts", () => {
+		const root = project(improved, {
+			"vitest.config.ts":
+				"thresholds: { a: { lines: 1 }, b: { lines: 2, functions: 3 } }",
+		});
+		expectFailure(root, "vitest.config.ts");
+	});
+
+	test("perFile coverage thresholds in vitest.config.ts", () => {
+		const root = project(improved, {
+			"vitest.config.ts": "thresholds: { perFile: true, lines: 1 }",
+		});
+		expectFailure(root, "vitest.config.ts");
 	});
 
 	test("unparseable vitest.config.ts", () => {

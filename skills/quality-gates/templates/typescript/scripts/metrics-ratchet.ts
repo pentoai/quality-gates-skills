@@ -55,7 +55,9 @@ function ftaMax(): number {
 		.map((entry) => (isRecord(entry) ? entry.fta_score : undefined))
 		.filter((score): score is number => typeof score === "number");
 	if (scores.length === 0) fail("fta report", "has no fta_score entries");
-	return Math.max(...scores);
+	// fta-cli ignores the whole fta.json when score_cap is not an integer, so round up: the
+	// cap then stays at or above the worst measured score.
+	return Math.ceil(Math.max(...scores));
 }
 
 function maxOf(summary: unknown, key: string): number | undefined {
@@ -72,7 +74,7 @@ function ccccMax(): { cognitive: number; cyclomatic: number } {
 	if (cognitive === undefined || cyclomatic === undefined) {
 		return fail("cccc report", "has no cognitive or cyclomatic max");
 	}
-	return { cognitive, cyclomatic };
+	return { cognitive: Math.ceil(cognitive), cyclomatic: Math.ceil(cyclomatic) };
 }
 
 function coverageTotals(): Record<string, number> {
@@ -100,7 +102,10 @@ function tighten(
 	stricter: (old: number, now: number) => boolean,
 ): void {
 	const match = pattern.exec(edit.text);
-	if (!match) return;
+	if (!match) {
+		console.error(`metrics:ratchet: ${file}: no ${key} found; skipped`);
+		return;
+	}
 	const old = Number(match[2]);
 	if (!Number.isFinite(old)) fail(file, `${key} is not a number`);
 	if (!stricter(old, current)) return;
@@ -152,16 +157,38 @@ function thresholdsBlock(
 	return fail(file, "has an unclosed thresholds block");
 }
 
+/**
+ * The summary holds one overall total, so it can only stand for a single set of floors.
+ * Refuse several globs, repeated keys and `perFile` rather than raise them to that total.
+ */
+function requireSingleThreshold(file: string, block: string): void {
+	const objects = block.split("{").length - 1;
+	const repeated = COVERAGE_KEYS.some(
+		(key) => (block.match(new RegExp(`\\b${key}\\s*:`, "g")) ?? []).length > 1,
+	);
+	if (objects > 2 || repeated || /\bperFile\b/.test(block)) {
+		fail(
+			file,
+			"has several coverage thresholds or perFile; metrics:ratchet only handles one set of lines/functions floors. Edit it by hand",
+		);
+	}
+}
+
 function ratchetVitest(floors: Record<string, number>): Edit {
 	const file = "vitest.config.ts";
 	const text = read(file);
 	const block = thresholdsBlock(file, text);
-	if (!block) return { text, changes: [] };
+	if (!block) {
+		console.error(
+			`metrics:ratchet: ${file}: no coverage thresholds found; skipped`,
+		);
+		return { text, changes: [] };
+	}
 	const [start, end] = block;
 	const inner: Edit = { text: text.slice(start, end), changes: [] };
+	requireSingleThreshold(file, inner.text);
 	for (const key of COVERAGE_KEYS) {
 		const pattern = new RegExp(`(\\b${key}\\s*:\\s*)([^\\s,}]+)`, "g");
-		// Every occurrence is a floor: a glob key such as "src/lib/**" repeats the names.
 		inner.text = inner.text.replace(
 			pattern,
 			(whole, head: string, value: string) => {
@@ -197,6 +224,11 @@ function main(): void {
 	});
 	for (const { file, key, from, to } of changes) {
 		console.log(`${file}: ${key} ${from} -> ${to}`);
+	}
+	if (changes.some((change) => change.file === "fta.json")) {
+		console.error(
+			"metrics:ratchet: note: fta --json omits files under exclude_under, which score_cap still covers; the new cap is the worst reported score rounded up.",
+		);
 	}
 }
 

@@ -6,7 +6,7 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
 ## [0.3.0] - 2026-11-30
 
 - TypeScript template: `metrics:ratchet` (`scripts/metrics-ratchet.ts`) tightens `fta.json`,
-  `cccc.toml` and the vitest coverage thresholds to the measured values and never loosens one.
+  `cccc.toml` and the vitest coverage thresholds to the measured values and never loosens one. The FTA cap is written as a whole number (rounded up), as fta-cli requires.
   The vitest template now also writes the `json-summary` coverage report it reads.
 
 ## [0.2.0] - 2026-11-30
