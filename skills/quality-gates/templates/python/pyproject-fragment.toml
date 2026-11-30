@@ -14,6 +14,10 @@ extend-select = [
 	"C4",      # comprehensions
 	"RUF",     # Ruff's own rules
 	"T20",     # print() outside scripts and tests
+	"E722",    # bare `except:`, which also catches KeyboardInterrupt and SystemExit
+	"BLE001",  # blind `except Exception`, which hides the failure it should surface
+	"ERA001",  # commented-out code; delete it, git keeps the history
+	"S101",    # assert in production code; python -O strips it, so raise a real error
 	"C90",     # cyclomatic complexity per function
 	"PLR0911", # too many return statements
 	"PLR0912", # too many branches
@@ -25,7 +29,7 @@ extend-select = [
 max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["T20"]
+"tests/**" = ["T20", "S101"]
 "scripts/**" = ["T20"]
 
 [tool.mypy]

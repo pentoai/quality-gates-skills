@@ -44,6 +44,10 @@ instead of loosening it.
 | Format, lint, import order | [Biome](https://biomejs.dev) | [Ruff](https://docs.astral.sh/ruff/) | errors fail |
 | Cognitive complexity per function | Biome | [complexipy](https://github.com/rohaquinlop/complexipy) | 15 |
 | Cyclomatic complexity and size per function | [cccc](https://github.com/moznion/cccc), Biome | Ruff (`C901`, `PLR091x`) | TS 40, Python 15 |
+| Bare `except` | | Ruff (`E722`) | 0 findings |
+| Blind `except Exception` | | Ruff (`BLE001`) | 0 findings |
+| Commented-out code | | Ruff (`ERA001`) | 0 findings |
+| `assert` in production code | | Ruff (`S101`; allowed in `tests/`) | 0 findings |
 | Types | `tsc`, strict flags | [mypy](https://mypy-lang.org), strict | 0 errors |
 | Tests and coverage | [Vitest](https://vitest.dev) | [pytest](https://pytest.org) + pytest-cov | 85% in logic layers |
 | File maintainability | [FTA](https://ftaproject.dev) | | score 60 |

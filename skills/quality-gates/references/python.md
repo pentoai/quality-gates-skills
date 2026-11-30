@@ -33,6 +33,12 @@ Then:
 - Run `uv run ruff check --fix && uv run ruff format`, then
   `uv run pre-commit run --all-files`.
 
+The template also selects `E722` (bare except), `BLE001` (blind except), `ERA001`
+(commented-out code) and `S101` (assert; exempt under `tests/`). On a repo with existing
+violations, follow `calibration.md`: delete commented-out code and narrow the exceptions
+mechanically; replace production asserts with real errors. A site that must stay gets an
+in-place `# noqa: <code>` with the reason. Do not drop a code from `extend-select`.
+
 pytest exits with code 5 when it collects no tests, which fails the hook. A repo with no tests
 gets its first test for the package's core logic in this change.
 

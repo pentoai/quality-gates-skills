@@ -203,6 +203,32 @@ assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
 	git clean -fdq src
 }
 
+# Anti-slop rules: each bad file must make the ruff-check hook exit non-zero and print its rule
+# code; the clean file and an assert under tests/ must pass. Removing a code from the template
+# makes the matching bad file pass, so the step fails.
+assert_slop_refused() { # <repo> <fixture file> <rule code>
+	local repo="$1" file="$2" code="$3"
+	cd "$repo"
+	cp "$PY_VIOLATIONS_DIR/slop/$file" "src/demo_app/$file"
+	if uv run pre-commit run ruff-check --files "src/demo_app/$file" > "$WORK/slop.log" 2>&1; then
+		cat "$WORK/slop.log"
+		fail "ruff accepted $file (expected $code)"
+	fi
+	grep -q "$code" "$WORK/slop.log" || { cat "$WORK/slop.log"; fail "output has no $code for $file"; }
+	echo "refused as expected: $file ($code)"
+	rm "src/demo_app/$file"
+}
+
+assert_slop_clean_passes() { # <repo>
+	cd "$1"
+	cp "$PY_VIOLATIONS_DIR/slop/clean.py" src/demo_app/slop_clean.py
+	cp "$PY_VIOLATIONS_DIR/slop/test_assert_in_tests.py" tests/test_slop_clean.py
+	uv run pre-commit run ruff-check --files src/demo_app/slop_clean.py tests/test_slop_clean.py \
+		|| fail "ruff refused the clean slop case or an assert under tests/"
+	echo "accepted as expected: clean case and assert in tests/"
+	rm src/demo_app/slop_clean.py tests/test_slop_clean.py
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -238,6 +264,12 @@ test_python() {
 	step "python: import cycle and layer violation are refused"
 	assert_py_boundary_refused "$repo" "No import cycles between sibling modules" cycle ''
 	assert_py_boundary_refused "$repo" Layers layers '"ui", "lib"'
+	step "python: anti-slop rules refuse bad cases and accept the clean one"
+	assert_slop_refused "$repo" bare_except.py E722
+	assert_slop_refused "$repo" blind_except.py BLE001
+	assert_slop_refused "$repo" commented_code.py ERA001
+	assert_slop_refused "$repo" assert_in_src.py S101
+	assert_slop_clean_passes "$repo"
 	assert_bad_commit_refused "$repo" src/demo_app/noisy.py "$PY_BAD"
 }
 
