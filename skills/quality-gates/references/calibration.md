@@ -126,7 +126,7 @@ with the reason (§3 and §4 above).
 
 | Gate | Typical failure | Fix | Forbidden shortcut |
 | --- | --- | --- | --- |
-| Format, lint, import order | Biome or Ruff reports a style or lint error | Run the safe fixer (§1), then fix the rest by hand | Turning the rule off or adding a blanket ignore |
+| Format, lint, import order | Biome or Ruff reports a style or lint error, including `noExplicitAny`, `noNonNullAssertion` or `noEmptyBlockStatements` | Run the safe fixer (§1), then fix the rest by hand. Use `unknown` and narrow it instead of `any`; check for `null` or `undefined` instead of `!`; put a statement or a comment saying why in an empty block, or delete the block | Turning the rule off or adding a blanket ignore |
 | Cognitive complexity per function | A function scores above the limit | Split it along its responsibilities; use early returns and lookup tables | Raising the limit or adding `biome-ignore` / `complexipy: ignore` |
 | Cyclomatic complexity and size per function | A function has too many branches, arguments or lines | Extract named helpers; replace branch ladders with a table | Raising `max-cyclomatic`, `maxLines` or the `PLR` limits, or excluding the file |
 | Types | `tsc` or mypy reports an error | Fix the type at its source; narrow with a type guard | `any`, `as` casts, `@ts-expect-error`, `# type: ignore` or relaxing `strict` |

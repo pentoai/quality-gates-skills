@@ -41,7 +41,7 @@ instead of loosening it.
 
 | Gate | TypeScript | Python | Default |
 | --- | --- | --- | --- |
-| Format, lint, import order | [Biome](https://biomejs.dev) | [Ruff](https://docs.astral.sh/ruff/) | errors fail |
+| Format, lint, import order | [Biome](https://biomejs.dev) (also bans `any`, `!` assertions and empty blocks) | [Ruff](https://docs.astral.sh/ruff/) | errors fail |
 | Cognitive complexity per function | Biome | [complexipy](https://github.com/rohaquinlop/complexipy) | 15 |
 | Cyclomatic complexity and size per function | [cccc](https://github.com/moznion/cccc), Biome | Ruff (`C901`, `PLR091x`) | TS 40, Python 15 |
 | Types | `tsc`, strict flags | [mypy](https://mypy-lang.org), strict | 0 errors |

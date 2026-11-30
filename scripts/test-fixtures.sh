@@ -102,9 +102,33 @@ JSON
 	pnpm lint:fix
 }
 
+# Anti-slop rules (biome.json): one bad file per rule, and one clean file that uses the
+# allowed alternatives. Each must name its rule in the hook output.
+SLOP_ANY='export function parse(input: string): any {
+	return JSON.parse(input);
+}'
+SLOP_NONNULL='export function first(items: string[]): string {
+	return items[0]!;
+}'
+SLOP_EMPTY='export function noop(): void {}'
+SLOP_CLEAN='export function parse(input: string): unknown {
+	return JSON.parse(input);
+}
+
+export function first(items: string[]): string {
+	const item = items[0];
+	if (item === undefined) throw new Error("empty list");
+	return item;
+}
+
+export function noop(): void {
+	// intentionally empty: callers pass this as a default callback
+}'
+
 # A commit with an unused import and a debug print must be refused and leave HEAD alone.
-assert_bad_commit_refused() { # <repo> <file> <content>
-	local repo="$1" file="$2" before
+# An optional <rule> must also appear in the hook output.
+assert_bad_commit_refused() { # <repo> <file> <content> [rule]
+	local repo="$1" file="$2" rule="${4:-}" before
 	cd "$repo"
 	before="$(git rev-parse HEAD)"
 	printf '%s\n' "$3" > "$file"
@@ -114,6 +138,9 @@ assert_bad_commit_refused() { # <repo> <file> <content>
 		fail "git commit accepted $file (unused import and debug print)"
 	fi
 	[ "$(git rev-parse HEAD)" = "$before" ] || fail "HEAD moved after the refused commit"
+	if [ -n "$rule" ]; then
+		grep -q "$rule" "$WORK/bad-commit.log" || { cat "$WORK/bad-commit.log"; fail "output has no $rule for $file"; }
+	fi
 	echo "refused as expected: $file"
 	git reset -q HEAD "$file"
 	rm "$file"
@@ -203,6 +230,19 @@ assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
 	git clean -fdq src
 }
 
+# Anti-slop rules: each bad file is refused with its rule named, the clean file commits.
+assert_slop_rules() { # <repo>
+	local repo="$1"
+	assert_bad_commit_refused "$repo" src/lib/any.ts "$SLOP_ANY" noExplicitAny
+	assert_bad_commit_refused "$repo" src/lib/nonnull.ts "$SLOP_NONNULL" noNonNullAssertion
+	assert_bad_commit_refused "$repo" src/lib/empty.ts "$SLOP_EMPTY" noEmptyBlockStatements
+	cd "$repo"
+	printf '%s\n' "$SLOP_CLEAN" > src/clean.ts
+	git add src/clean.ts
+	git commit -q -m "Add a file that uses the allowed alternatives" || { git status --short; fail "clean slop-free file was refused"; }
+	echo "accepted as expected: src/clean.ts"
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -219,6 +259,8 @@ test_typescript() {
 	step "typescript: without no-circular the cycle step fails"
 	assert_cycle_step_needs_rule "$repo"
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
+	step "typescript: any, non-null assertion and empty block are refused"
+	assert_slop_rules "$repo"
 }
 
 test_python() {
