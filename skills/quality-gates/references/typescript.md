@@ -62,6 +62,14 @@ Then:
 cccc is a release binary for macOS and Linux. On Windows the install and the check skip with a
 warning, and CI still runs it.
 
+## Existing violations of the anti-slop rules
+
+`biome.json` makes `noExplicitAny`, `noNonNullAssertion` and `noEmptyBlockStatements` errors.
+A repo that already breaks them fixes what a safe fix covers, then suppresses the rest in
+place with a reason, as in `references/calibration.md` §3 (for example
+`// biome-ignore lint/suspicious/noExplicitAny: legacy payload, typed in #123`). Do not turn
+the rules off.
+
 ## Package manager
 
 | | pnpm | npm | yarn (berry) | bun |
