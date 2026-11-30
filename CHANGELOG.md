@@ -3,6 +3,12 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.3.0] - 2026-11-30
+
+- TypeScript template: `metrics:ratchet` (`scripts/metrics-ratchet.ts`) tightens `fta.json`,
+  `cccc.toml` and the vitest coverage thresholds to the measured values and never loosens one.
+  The vitest template now also writes the `json-summary` coverage report it reads.
+
 ## [0.2.0] - 2026-11-30
 
 - TypeScript `biome.json` now errors on `noExplicitAny`, `noNonNullAssertion` and

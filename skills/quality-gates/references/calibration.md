@@ -114,6 +114,15 @@ value down may lower a limit in the same commit, and one that raises coverage ma
 floor. A limit never goes up, and a coverage floor never goes down, to let a new change
 through.
 
+In a TypeScript repo, `pnpm test` then `pnpm metrics:ratchet` does the tightening: it reads
+the FTA and cccc JSON output and `coverage/coverage-summary.json`, then rewrites `score_cap`
+in `fta.json`, `max-cognitive` and `max-cyclomatic` in `cccc.toml`, and the `lines` and
+`functions` floors in `vitest.config.ts` to the measured values (coverage rounded down to a
+whole percent). It prints `file: key old -> new` per change, never loosens a threshold, and
+changes nothing if a report or config is missing or unparseable. Run it after a change that
+improved a metric, and commit the result on its own with the numbers. It does not know your
+targets: a threshold recorded as "target 40" in a comment stays a comment.
+
 To find out what can be tightened now (limits lowered, coverage floors raised), run the audit
 in `SKILL.md` ("Audit an existing setup"): it measures every gate with the commands in §2 and
 proposes only tighter thresholds.
