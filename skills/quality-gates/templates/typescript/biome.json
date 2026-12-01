@@ -55,6 +55,7 @@
 				"noUnusedVariables": "error"
 			},
 			"style": {
+				"noNonNullAssertion": "error",
 				"useFilenamingConvention": {
 					"level": "error",
 					"options": {
@@ -63,6 +64,8 @@
 				}
 			},
 			"suspicious": {
+				"noExplicitAny": "error",
+				"noEmptyBlockStatements": "error",
 				"noConsole": {
 					"level": "error",
 					"options": {

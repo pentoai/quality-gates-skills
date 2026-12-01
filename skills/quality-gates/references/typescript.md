@@ -37,7 +37,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `cccc.toml` | `cccc.toml` | `exclude` |
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -61,6 +61,14 @@ Then:
 
 cccc is a release binary for macOS and Linux. On Windows the install and the check skip with a
 warning, and CI still runs it.
+
+## Existing violations of the anti-slop rules
+
+`biome.json` makes `noExplicitAny`, `noNonNullAssertion` and `noEmptyBlockStatements` errors.
+A repo that already breaks them fixes what a safe fix covers, then suppresses the rest in
+place with a reason, as in `references/calibration.md` §3 (for example
+`// biome-ignore lint/suspicious/noExplicitAny: legacy payload, typed in #123`). Do not turn
+the rules off.
 
 ## Package manager
 

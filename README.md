@@ -41,7 +41,7 @@ instead of loosening it.
 
 | Gate | TypeScript | Python | Default |
 | --- | --- | --- | --- |
-| Format, lint, import order | [Biome](https://biomejs.dev) | [Ruff](https://docs.astral.sh/ruff/) | errors fail |
+| Format, lint, import order | [Biome](https://biomejs.dev) (also bans `any`, `!` assertions and empty blocks) | [Ruff](https://docs.astral.sh/ruff/) | errors fail |
 | Cognitive complexity per function | Biome | [complexipy](https://github.com/rohaquinlop/complexipy) | 15 |
 | Cyclomatic complexity and size per function | [cccc](https://github.com/moznion/cccc), Biome | Ruff (`C901`, `PLR091x`) | TS 40, Python 15 |
 | Bare `except` | | Ruff (`E722`) | 0 findings |
@@ -138,6 +138,12 @@ token that can read public repositories. Without one, or when GitHub rate-limits
 rows show `unknown (rate-limited/no token)`. For cccc it compares versions only and does not
 check the checksum, so update the checksum by hand. Python package pins (ruff, mypy,
 pre-commit revs) are out of scope.
+
+The `pins` workflow runs it every Monday at 06:00 UTC (and on manual dispatch) and keeps
+one issue titled `Outdated pins` in step: it opens or updates the issue with one line per
+outdated pin, reopens it if it was closed while pins are still outdated, and closes it with a
+comment once nothing is outdated. If any lookup fails the run goes red and the issue is left
+alone. You can run `pnpm pins` by hand at any time.
 
 CI runs `pnpm check` (Biome, `tsc --noEmit`, and a parse of every JSON, YAML and TOML
 template) plus actionlint on the `verify.yml` templates. Run `pnpm install && pnpm check`
