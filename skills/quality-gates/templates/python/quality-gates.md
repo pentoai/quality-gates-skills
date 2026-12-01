@@ -8,6 +8,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Gate | Command | Fails when |
 | --- | --- | --- |
 | Format, lint, import order | `uv run ruff check --fix` and `uv run ruff format` | any Ruff error |
+| Slop patterns | `uv run ruff check` (`E722`, `BLE001`, `ERA001`, `S101`) | a bare or blind `except`, commented-out code, or an `assert` outside `tests/` |
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |

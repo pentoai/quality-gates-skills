@@ -13,6 +13,10 @@ that breaks formatting, types, tests, complexity, duplication or dead-code rules
 | Format, lint, import order | Biome | Ruff | errors fail |
 | Cognitive complexity per function | Biome `noExcessiveCognitiveComplexity` | complexipy | 15 |
 | Cyclomatic complexity and size per function | cccc (40 / 40), Biome function length (120 lines) | Ruff `C901` (15), `PLR0911`–`PLR0915` | as listed |
+| Bare `except` | (n/a) | Ruff `E722` | 0 findings |
+| Blind `except Exception` | (n/a) | Ruff `BLE001` | 0 findings |
+| Commented-out code | (n/a) | Ruff `ERA001` | 0 findings |
+| `assert` in production code | (n/a) | Ruff `S101` (allowed in `tests/`) | 0 findings |
 | Types | `tsc --noEmit`, strict flags | mypy `strict = true` | 0 errors |
 | Tests and coverage | Vitest + `@vitest/coverage-v8` | pytest + pytest-cov | 85% in logic layers |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
