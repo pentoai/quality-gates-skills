@@ -52,4 +52,4 @@ jobs:
       - name: actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
-          ./actionlint -color .github/workflows/ci.yml skills/quality-gates/templates/*/github/workflows/verify.yml
+          ./actionlint -color .github/workflows/ci.yml .github/workflows/release.yml skills/quality-gates/templates/*/github/workflows/verify.yml

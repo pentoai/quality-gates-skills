@@ -6,7 +6,7 @@
  * network or registry problem must not close the issue or report a partial list.
  */
 import { execFileSync } from "node:child_process";
-import { collectRows, type Row } from "./check-pins.ts";
+import { collectRows, pinRoots, type Row } from "./check-pins.ts";
 
 export const title = "Outdated pins";
 
@@ -109,7 +109,7 @@ export function apply(action: Action): void {
 
 if (process.argv[1] === import.meta.filename) {
 	const env = { fetch, token: process.env.GITHUB_TOKEN || undefined };
-	const rows = await collectRows("skills/quality-gates/templates", env);
+	const rows = await collectRows(pinRoots, env);
 	const action = decide(outdatedLines(rows), listIssues());
 	console.log(action.kind);
 	apply(action);

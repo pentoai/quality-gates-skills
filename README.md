@@ -127,17 +127,14 @@ refused.
 when a reference's template table misses a file, or when a pin or ignore list differs. Change
 those together.
 
-To release, bump `version` in `.claude-plugin/plugin.json`, add a `## [x.y.z] - YYYY-MM-DD`
-heading for it at the top of `CHANGELOG.md`, and run `pnpm check`. The check fails when the
-version has no heading.
 
 `scripts/test-fixtures.sh [typescript|python|mixed]` does that against the repos in
 `fixtures/`, and the `fixtures` workflow runs it on every pull request. It needs network,
 Node 24, pnpm, uv and the gitleaks version pinned in the hook templates. Run it before you
 open a pull request; a template change that breaks it is not ready.
 
-`pnpm pins` reports which pins in `skills/quality-gates/templates` are older than the latest
-release: npm devDependencies, jscpd, the cccc and gitleaks versions, pip-audit (on PyPI) and
+`pnpm pins` reports which pins in `skills/quality-gates/templates` and `.github/workflows`
+are older than the latest release: npm devDependencies, jscpd, the cccc and gitleaks versions, pip-audit (on PyPI) and
 GitHub Actions pinned by SHA. A gitleaks pin that is not an exact version (`latest`, `v8`) shows as `unparsed`. It
 prints a table of pin, file:line, pinned version, latest version and status (`ok`,
 `outdated`, `unknown` or `unparsed`). It is report-only and is not part of `pnpm check` or
@@ -158,6 +155,14 @@ alone. You can run `pnpm pins` by hand at any time.
 CI runs `pnpm check` (Biome, `tsc --noEmit`, and a parse of every JSON, YAML and TOML
 template) plus actionlint on the `verify.yml` templates. Run `pnpm install && pnpm check`
 before you push. It does not replace trying the template on a real project.
+
+To release, bump `version` in `.claude-plugin/plugin.json`, add a `## [x.y.z] - YYYY-MM-DD`
+heading for it at the top of `CHANGELOG.md`, and run `pnpm check`. The check fails when the
+version has no heading. Merging the bump to main releases it: the `release` workflow tags
+`vX.Y.Z` and publishes a GitHub release whose notes are that version's `CHANGELOG.md`
+section. It does nothing when the release exists, and it fails before tagging when the
+version is not `X.Y.Z` or has no section. Only the current version is tagged; past versions
+are not. To release the current version without a bump, run the workflow by hand.
 
 ## License
 

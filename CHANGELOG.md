@@ -5,6 +5,12 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
 
 ## [0.9.0] - 2026-12-05
 
+- Releases: merging a `.claude-plugin/plugin.json` version bump to main runs the `release`
+  workflow, which tags `vX.Y.Z` and publishes a GitHub release with that version's
+  `CHANGELOG.md` section as notes (`scripts/release-notes.ts`). An existing release is left
+  alone; a version that is not `X.Y.Z` or has no section fails before any tag is made. Only
+  the current version is tagged; earlier versions are not backfilled. `pnpm pins` and the
+  `pins` workflow now also check the actions pinned in `.github/workflows`.
 - Both templates: a file-length gate, so agents split a growing file instead of appending to
   it. TypeScript: `scripts/file-length.ts` reads `file-length.json` (`maxLines`, `include`,
   `exclude`) and runs as `pnpm metrics:file-length`, part of `metrics:check` and so of
