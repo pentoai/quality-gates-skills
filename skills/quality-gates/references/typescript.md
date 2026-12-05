@@ -37,7 +37,8 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `cccc.toml` | `cccc.toml` | `exclude` |
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts` | `scripts/` | nothing |
+| `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -137,6 +138,31 @@ but is deprecated and goes away in the next major. pnpm 10 and earlier used
 `auditConfig.ignoreCves` with CVE IDs, in `pnpm-workspace.yaml` or under `"pnpm"` in
 `package.json`; pnpm 11 no longer reads it, so move each entry to `audit.ignore` with its GHSA
 ID. With npm, yarn or bun, see "Package manager" below.
+
+## File length
+
+`pnpm metrics:file-length` runs `scripts/file-length.ts`, which fails when a source file has
+more lines than `maxLines` in `file-length.json` (400 by default). A file exactly at the limit
+passes. It is part of `metrics:check`, so `pnpm verify`, the pre-commit hook and CI run it.
+Biome limits a function's length and FTA a file's maintainability score, but neither stops a
+file of many small functions from growing; agents append to the file they have open, so this
+gate makes them split it.
+
+`file-length.json` has three keys: `maxLines`, `include` (globs of files to check; default
+every `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file) and `exclude`.
+The script checks the files git knows (tracked, plus untracked files that are not ignored), so
+`node_modules` and gitignored build output never count. `exclude` lists, by default, test files
+(`*.test.*`, `*.spec.*`, `__tests__`), generated files and declarations (`_generated`,
+`generated`, `*.generated.*`, `*.gen.*`, `*.d.ts`), build output (`dist`, `build`, `.next`,
+`coverage`), lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock`) and
+`.agents` / `.claude`. Globs take `*`, `**`, `?` and `{a,b}`; a path is relative to the
+repo root. The `$comment` key in the file says the same; JSON holds no comments.
+
+On failure it prints `file-length: N file(s) over the limit of 400 lines:` and one
+`path: count lines (limit 400)` line per file, then exits 1. `--json` prints `longest` and
+every checked file with its count, longest first, and exits 0; `pnpm metrics:ratchet` reads
+it and lowers `maxLines` when the longest file shrinks, never raising it. On an existing
+codebase, set the limit as in `calibration.md` §3.
 
 ## Existing violations of the anti-slop rules
 

@@ -21,7 +21,9 @@ system Node when there is one and downloads one otherwise).
 | `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; `[tool.importlinter] root_package` (set it to the import package) and the `layers` list (fill it with the package's modules, top layer first; leave it empty when none are clear yet); coverage `source` to the logic layers; vulture settings per framework (below) |
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout; keep the `gitleaks` hook first |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
+| `file-length.toml` | `file-length.toml` | `exclude` for test or generated folders the defaults miss |
 | `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
+| `scripts/check_file_length.py` | `scripts/check_file_length.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
@@ -158,20 +160,50 @@ TypeScript skip is always unexplained, while a pytest marker carries its reason 
 read. pytest has no `.only`: focusing is a command-line choice (`-k`, a path), so nothing can
 be left focused in a commit.
 
+## File length
+
+The `file-length` hook runs `uv run python scripts/check_file_length.py`, which fails when a
+source file has more lines than `max-lines` in `file-length.toml` (400 by default). A file
+exactly at the limit passes. `verify.yml` runs it in the pre-commit step and again as a named
+`file length` step. Ruff's `PLR0915` and complexipy limit a function, not a module, so nothing
+else stops a file of many small functions from growing; agents append to the file they have
+open, so this gate makes them split it.
+
+`file-length.toml` has three keys: `max-lines`, `include` (globs of files to check; default
+`**/*.py` and `**/*.pyi`) and `exclude`. The script checks the files git knows (tracked, plus
+untracked files that are not ignored), so `.venv` and gitignored output never count.
+`exclude` lists, by default, test files (`tests/**`, `test_*.py`, `*_test.py`,
+`conftest.py`), generated code (`migrations`, `_generated`, `generated`, `*_pb2.py`,
+`*_pb2_grpc.py`), lockfiles (`uv.lock`, `poetry.lock`), `.venv`, `build`, `dist` and
+`.agents` / `.claude`; the comment above the list says so. Globs take `*`, `**`, `?` and
+`{a,b}`; a path is relative to the repo root.
+
+On failure it prints `file-length: N file(s) over the limit of 400 lines:` and one
+`path: count lines (limit 400)` line per file, then exits 1. `--json` prints every checked file
+with its count, longest first, and exits 0; `scripts/metrics_ratchet.py` reads it (below).
+With the project in a subdirectory, run the hook as
+`uv run --directory backend python scripts/check_file_length.py` and keep `file-length.toml`
+in `backend/`; its paths are then relative to `backend/`. On an existing codebase, set the
+limit as in `calibration.md` §3.
+
 ## Ratchet the thresholds
 
-`scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`:
-`max-complexity-allowed` in `[tool.complexipy]` and `fail_under` in `[tool.coverage.report]`.
-Run `uv run pytest`, then `uv run python scripts/metrics_ratchet.py`. It reads two values: the
-highest function complexity in complexipy's JSON report, and the total in `coverage json`
-(from the `.coverage` file pytest just wrote, rounded down to a whole percent).
+`scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`,
+`max-complexity-allowed` in `[tool.complexipy]` and `fail_under` in `[tool.coverage.report]`,
+and `max-lines` in `file-length.toml`. Run `uv run pytest`, then
+`uv run python scripts/metrics_ratchet.py`. It reads three values: the highest function
+complexity in complexipy's JSON report, the total in `coverage json` (from the `.coverage`
+file pytest just wrote, rounded down to a whole percent), and the longest file in
+`scripts/check_file_length.py --json`.
 
-- It only tightens: the complexity limit only goes down and `fail_under` only goes up. A value
+- It only tightens: the complexity and file-length limits only go down and `fail_under` only
+  goes up. A value
   equal to the measured one, or already stricter, stays byte-for-byte as it is.
-- It prints `pyproject.toml: key old -> new` per change, or "nothing changed".
+- It prints `pyproject.toml: key old -> new` (or `file-length.toml: max-lines old -> new`) per
+  change, or "nothing changed".
 - When a measurement is missing or unparseable (complexipy not installed, no `.coverage`
-  data), it exits 2 with a message naming that measurement and leaves `pyproject.toml`
-  unchanged. A key missing from `pyproject.toml` is skipped with a warning.
+  data), it exits 2 with a message naming that measurement and leaves `pyproject.toml` and
+  `file-length.toml` unchanged. A missing key is skipped with a warning.
 - It is manual. Run it after a change that improved a metric, or in the audit (`SKILL.md`),
   and commit its change on its own. It is not a hook and not in `verify.yml`, so CI never
   rewrites a threshold.
@@ -211,7 +243,8 @@ With the project in `backend/`:
   `files: ^backend/`. `--project` keeps the root as the working directory, so the staged paths
   pre-commit passes still resolve, and Ruff finds `backend/pyproject.toml` from each file.
 - Repo-wide hooks: `entry: uv run --directory backend mypy` (and the same for pytest,
-  complexipy, vulture, deptry and `python scripts/check_test_skips.py`), so each tool runs
+  complexipy, vulture, deptry, `python scripts/check_test_skips.py` and
+  `python scripts/check_file_length.py`), so each tool runs
   inside the project and reads its config.
 - When a root `package.json` uses husky, `.husky/pre-commit` ends with
   `uv run --project backend pre-commit run`, and `pre-commit install` is not run. The root

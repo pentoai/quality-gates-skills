@@ -28,7 +28,7 @@ new_repo() { # <fixture> -> prints the repo dir
 # references/typescript.md
 apply_typescript() { # <dir>
 	cd "$1"
-	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
+	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,file-length.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
 	cp -r "$TPL/typescript/scripts" scripts
 	mkdir -p .husky .github/workflows
 	cp "$TPL"/typescript/husky/* .husky/
@@ -60,6 +60,7 @@ apply_python() { # <repo> <project dir> <package>
 	printf '.coverage\nhtmlcov/\n' >> "$repo/.gitignore"
 	cp "$TPL/python/.pre-commit-config.yaml" "$repo/"
 	cp "$TPL/python/.jscpd.json" "$repo/"
+	cp "$TPL/python/file-length.toml" .
 	cp -r "$TPL/python/scripts" scripts
 	cat "$TPL/python/quality-gates.md" >> "$repo/AGENTS.md"
 	uv run ruff check --fix
@@ -127,6 +128,30 @@ export function first(items: string[]): string {
 export function noop(): void {
 	// intentionally empty: callers pass this as a default callback
 }'
+
+# File length (file-length.json, file-length.toml): with the limit set to 300, a 301-line
+# source file is refused with its path, line count and limit named, and a 300-line file
+# commits. The lines are comments, so no other gate (coverage, duplication) has a say.
+long_file() { # <lines> <comment marker> [first line]
+	local i=1
+	if [ -n "${3:-}" ]; then echo "$3"; i=2; fi
+	for (( ; i <= $1; i++)); do echo "$2 line $i of a file at the length limit"; done
+}
+assert_file_length() { # <repo> <config> <file> <comment marker> [first line]
+	local repo="$1" config="$2" file="$3" marker="$4" first="${5:-}"
+	cd "$repo"
+	sed -E -i 's/("maxLines": |^max-lines = )[0-9]+/\1300/' "$config"
+	grep -Eq '("maxLines": |^max-lines = )300' "$config" || fail "could not set the limit in $config"
+	git add "$config"
+	git commit -q -m "Set the file-length limit to 300" || fail "the commit that sets the limit was refused"
+	assert_bad_commit_refused "$repo" "$file" "$(long_file 301 "$marker" "$first")" "$file: 301 lines (limit 300)"
+	cd "$repo"
+	long_file 300 "$marker" "$first" > "$file"
+	[ "$(wc -l < "$file")" -eq 300 ] || fail "$file does not have 300 lines"
+	git add "$file"
+	git commit -q -m "Add a file exactly at the file-length limit" || fail "the 300-line $file was refused"
+	echo "accepted as expected: $file at 300 lines"
+}
 
 # A commit with an unused import and a debug print must be refused and leave HEAD alone.
 # An optional <rule> must also appear in the hook output.
@@ -286,7 +311,7 @@ assert_py_ratchet() { # <repo>
 	uv run python scripts/metrics_ratchet.py | grep -q "nothing changed" \
 		|| fail "a second metrics_ratchet run changed a threshold"
 	git diff --quiet -- pyproject.toml && fail "metrics_ratchet did not write pyproject.toml"
-	git checkout -q -- pyproject.toml
+	git checkout -q -- pyproject.toml file-length.toml
 }
 
 # Python twin of assert_boundary_refused: copy a violation set into the package, expect
@@ -379,6 +404,8 @@ test_typescript() {
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 	step "typescript: any, non-null assertion and empty block are refused"
 	assert_slop_rules "$repo"
+	step "typescript: with a 300-line limit, a 301-line file is refused and a 300-line one commits"
+	assert_file_length "$repo" file-length.json src/lib/long.ts // "export {};"
 	step "typescript: a committed it.only and it.skip are refused"
 	assert_bad_commit_refused "$repo" src/lib/focused.test.ts "$TS_FOCUSED" noFocusedTests
 	assert_bad_commit_refused "$repo" src/lib/skipped.test.ts "$TS_SKIPPED" noSkippedTests
@@ -413,6 +440,8 @@ test_python() {
 	assert_slop_refused "$repo" assert_in_src.py S101
 	assert_slop_clean_passes "$repo"
 	assert_bad_commit_refused "$repo" src/demo_app/noisy.py "$PY_BAD"
+	step "python: with a 300-line limit, a 301-line file is refused and a 300-line one commits"
+	assert_file_length "$repo" file-length.toml src/demo_app/long.py "#"
 	step "python: a skip without reason= is refused, one with reason= commits"
 	assert_py_skips "$repo"
 	step "python: a fake AWS key is refused by gitleaks, the file without it commits"

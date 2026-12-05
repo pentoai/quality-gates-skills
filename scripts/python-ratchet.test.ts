@@ -1,7 +1,8 @@
 /**
  * Tests for the Python template's metrics_ratchet.py. It runs under python3 as a child process
- * in a temp project holding the template's pyproject fragment, with fake `complexipy` and
- * `coverage` executables first on PATH.
+ * in a temp git project holding the template's pyproject fragment, a file-length.toml and the
+ * real check_file_length.py measuring one source file, with fake `complexipy` and `coverage`
+ * executables first on PATH.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -26,6 +27,8 @@ const PYPROJECT = readFileSync(
 	join(templateDir, "pyproject-fragment.toml"),
 	"utf8",
 );
+const FILE_LENGTH =
+	'# target 300\nmax-lines = 400  # lower as files split\ninclude = ["src/**"]\nexclude = []\n';
 const roots: string[] = [];
 
 after(() => {
@@ -36,6 +39,7 @@ after(() => {
 type Measured = {
 	complexity?: number | string;
 	coverage?: number | string;
+	longestFile?: number;
 	complexipyBreach?: Breach;
 	coverageBreach?: Breach;
 };
@@ -73,16 +77,28 @@ function complexipyReport(max: number): string {
 }
 
 /** A project whose measured values default to the template's thresholds (nothing improved). */
-function project(measured: Measured = {}, pyproject = PYPROJECT): string {
+function project(
+	measured: Measured = {},
+	pyproject = PYPROJECT,
+	fileLength = FILE_LENGTH,
+): string {
 	const root = mkdtempSync(join(tmpdir(), "py-ratchet-test-"));
 	roots.push(root);
 	mkdirSync(join(root, "scripts"));
 	mkdirSync(join(root, "bin"));
-	copyFileSync(
-		join(templateDir, "scripts/metrics_ratchet.py"),
-		join(root, "scripts/metrics_ratchet.py"),
-	);
+	for (const script of ["metrics_ratchet.py", "check_file_length.py"]) {
+		copyFileSync(
+			join(templateDir, "scripts", script),
+			join(root, "scripts", script),
+		);
+	}
 	writeFileSync(join(root, "pyproject.toml"), pyproject);
+	writeFileSync(join(root, "file-length.toml"), fileLength);
+	spawnSync("git", ["init", "-q"], { cwd: root });
+	mkdirSync(join(root, "src"));
+	const { longestFile = 400 } = measured;
+	writeFileSync(join(root, "src/long.py"), "x = 1\n".repeat(longestFile));
+	writeFileSync(join(root, "src/short.py"), "x = 1\n");
 	const { complexity = 15, coverage = 85.4 } = measured;
 	fake(
 		root,
@@ -114,6 +130,10 @@ function run(root: string) {
 
 function pyproject(root: string): string {
 	return readFileSync(join(root, "pyproject.toml"), "utf8");
+}
+
+function fileLength(root: string): string {
+	return readFileSync(join(root, "file-length.toml"), "utf8");
 }
 
 describe("tightening", () => {
@@ -158,6 +178,38 @@ describe("tightening", () => {
 				.replace("allowed = 30", "allowed = 22")
 				.replace("fail_under = 60", "fail_under = 70"),
 		);
+	});
+});
+
+describe("file-length.toml", () => {
+	test("lowers max-lines when the longest file shrinks, keeping comments", () => {
+		const root = project({ longestFile: 287 });
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^file-length\.toml: max-lines 400 -> 287$/m);
+		assert.equal(
+			fileLength(root),
+			FILE_LENGTH.replace("max-lines = 400", "max-lines = 287"),
+		);
+		assert.equal(pyproject(root), PYPROJECT);
+	});
+
+	test("a longer file never raises max-lines", () => {
+		const root = project({ longestFile: 450 });
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /nothing changed/);
+		assert.equal(fileLength(root), FILE_LENGTH);
+	});
+
+	test("an unparseable file-length.toml exits 2 and writes neither file", () => {
+		const text = "max-lines = \n";
+		const root = project({ complexity: 5, longestFile: 10 }, PYPROJECT, text);
+		const result = run(root);
+		assert.equal(result.status, 2);
+		assert.match(result.stderr, /file-length\.toml/);
+		assert.equal(pyproject(root), PYPROJECT);
+		assert.equal(fileLength(root), text);
 	});
 });
 

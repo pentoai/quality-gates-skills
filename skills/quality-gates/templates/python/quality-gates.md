@@ -14,6 +14,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
+| File length | `uv run python scripts/check_file_length.py` (the `file-length` hook; `file-length.toml`: `max-lines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `max-lines`; it prints each path, its line count and the limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
 | Import boundaries | `uv run lint-imports` (import-linter, `[tool.importlinter]`) | an import cycle, or an import from a layer above (layers listed in `layers`; empty by default, so only cycles fail) |
 | Dead code | `uv run vulture` | an unused function, class, variable or import |
@@ -25,6 +26,8 @@ are in "Fixing a failing gate" in `references/calibration.md` of the quality-gat
 
 - Complexity or size: split the function along its responsibilities; extract named helpers and
   replace branch ladders with lookup tables or early returns.
+- File length: split the module by responsibility into smaller modules and import them back.
+  Never raise `max-lines`, add the file to `exclude` or join lines to get under the limit.
 - Duplication: extract the shared logic once, or accept the copy only when the two copies are
   expected to diverge.
 - import-linter: move the shared code into a lower module to break the cycle, or import
@@ -54,9 +57,10 @@ fixed version exists, never to land a change: add `--ignore-vuln <ID>` to the pi
 because the advisory service is unreachable, it is an outage, not a finding: rerun the job.
 
 After a change that improved a metric, run `uv run pytest`, then
-`uv run python scripts/metrics_ratchet.py`. It reads the highest complexipy complexity and the
-coverage total, lowers `max-complexity-allowed` and raises `fail_under` in `pyproject.toml`,
-and never loosens either. It runs by hand only, not in the hooks or `verify.yml`. When a
+`uv run python scripts/metrics_ratchet.py`. It reads the highest complexipy complexity, the
+coverage total and the longest checked file, lowers `max-complexity-allowed` and raises
+`fail_under` in `pyproject.toml`, lowers `max-lines` in `file-length.toml`, and never loosens
+one. It runs by hand only, not in the hooks or `verify.yml`. When a
 measurement is missing (no `.coverage` data, complexipy not installed) it exits 2, names the
 measurement and changes nothing. Commit its change on its own.
 

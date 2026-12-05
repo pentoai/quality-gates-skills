@@ -3,6 +3,23 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.9.0] - 2026-12-05
+
+- Both templates: a file-length gate, so agents split a growing file instead of appending to
+  it. TypeScript: `scripts/file-length.ts` reads `file-length.json` (`maxLines`, `include`,
+  `exclude`) and runs as `pnpm metrics:file-length`, part of `metrics:check` and so of
+  `verify`, the pre-commit hook and CI. Python: `scripts/check_file_length.py` reads
+  `file-length.toml` (`max-lines`, `include`, `exclude`) and runs as the `file-length`
+  pre-commit hook and a named `verify.yml` step. The default limit is 400 lines; a file at the
+  limit passes. Only files git knows are checked, and test files, generated files, build
+  output, lockfiles and agent folders are excluded by default. A failure lists each path with
+  its line count and the limit. `metrics:ratchet` and `metrics_ratchet.py` lower the limit to
+  the longest checked file and never raise it. `calibration.md` says how to set the limit on
+  an existing codebase and has a File length remediation row; the references, `SKILL.md`,
+  README and both `quality-gates.md` describe the command, keys and exclusions;
+  `pnpm consistency` checks the limit against the documented default; the fixtures prove a
+  301-line file is refused and a 300-line one commits under a 300-line limit.
+
 ## [0.8.0] - 2026-12-05
 
 - Both templates: a dependency vulnerability audit in `verify.yml`, CI only (it needs the

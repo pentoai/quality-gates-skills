@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -23,6 +23,7 @@ secret, never lands.
 | Focused tests | Biome `noFocusedTests` (`.only`) | (n/a: pytest has no `.only`) | 0 findings |
 | Skipped tests | Biome `noSkippedTests` (every skip) | `scripts/check_test_skips.py` (`skip`, `skipif`, `xfail` without `reason=`) | 0 findings |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
+| File length | `pnpm metrics:file-length` (`scripts/file-length.ts`, `file-length.json`) | `scripts/check_file_length.py` (`file-length.toml`, the `file-length` hook) | 400 lines per file |
 | Duplication | jscpd | jscpd | 5%, plus new clones on PRs (warning) |
 | Import boundaries | dependency-cruiser | import-linter | 0 cycles, 0 layer violations (layers set per repo) |
 | Dead code | knip (files, exports) | vulture (60% confidence) | 0 findings |
@@ -32,6 +33,17 @@ secret, never lands.
 | Git hooks | husky + lint-staged | pre-commit | every commit |
 | CI | `.github/workflows/verify.yml` | `.github/workflows/verify.yml` | every PR and push to `main` |
 | Everything, one command | `pnpm verify` | `uv run pre-commit run --all-files` | must exit 0 |
+
+The file-length gate fails when a source file has more lines than the limit, so code is split
+by responsibility instead of appended to one file; a file exactly at the limit passes. The
+TypeScript command is `pnpm metrics:file-length` (in `metrics:check`, so `verify`, the hook
+and CI run it); its config `file-length.json` has the keys `maxLines`, `include` and
+`exclude`. The Python command is `uv run python scripts/check_file_length.py` (the
+`file-length` hook, and a named step in `verify.yml`); its config `file-length.toml` has
+`max-lines`, `include` and `exclude`. Both check the files git knows (ignored files never
+count) and exclude by default test files, generated files (`_generated`, `generated`,
+declarations, migrations, protobuf stubs), build output, lockfiles and `.agents` / `.claude`.
+Each prints every offending path with its line count and the limit.
 
 Everything to copy is in `templates/typescript/` and `templates/python/` next to this file.
 Read the reference for each language the repo uses before you change anything:
@@ -126,10 +138,11 @@ Use this when the repo already has gates (or the user asks to audit, review or "
 to the standard of" another repo). It changes nothing until the user agrees to the proposals.
 
 1. **Detect what is installed.** TypeScript: `biome.json`, `vitest.config.ts`, `fta.json`,
-   `cccc.toml`, `knip.json`, `.jscpd.json`, the `verify` and `metrics:*` scripts, `.husky/`,
-   `.github/workflows/verify.yml`. Python: the `[tool.ruff]`, `[tool.mypy]`,
-   `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]`, `[tool.deptry]` and `[tool.importlinter]` tables,
-   `.pre-commit-config.yaml`, `.jscpd.json`, `verify.yml`.
+   `cccc.toml`, `knip.json`, `.jscpd.json`, `file-length.json`, the `verify` and `metrics:*`
+   scripts, `.husky/`, `.github/workflows/verify.yml`. Python: the `[tool.ruff]`,
+   `[tool.mypy]`, `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]`, `[tool.deptry]`
+   and `[tool.importlinter]` tables, `file-length.toml`, `.pre-commit-config.yaml`,
+   `.jscpd.json`, `verify.yml`.
 2. **Flag what is missing** against the template set in the language's reference (the
    "Template | Destination | Adapt" table) and the gate table above: for example no knip,
    no `verify.yml`, no hook, no coverage floor. Offer to add each through the normal
@@ -173,16 +186,18 @@ to the standard of" another repo). It changes nothing until the user agrees to t
    Re-run the one command before each commit.
 
    TypeScript shortcut: after `pnpm test`, `pnpm metrics:ratchet` tightens `fta.json`,
-   `cccc.toml` and the vitest coverage floors to the measured values in one go (see
+   `cccc.toml`, `maxLines` in `file-length.json` (to the longest checked file) and the vitest
+   coverage floors to the measured values in one go (see
    `references/calibration.md` §4). Run it after any change that improved a metric, and
    commit its output on its own. It never loosens, and it ignores recorded targets.
 
    Python shortcut: after `uv run pytest`, `uv run python scripts/metrics_ratchet.py` reads
-   two values, the highest complexipy complexity and the coverage total from `coverage json`,
-   and only tightens: it lowers `max-complexity-allowed` and raises `fail_under` in
-   `pyproject.toml` and leaves an equal or stricter value unchanged. It is manual, not in
+   three values, the highest complexipy complexity, the coverage total from `coverage json`
+   and the longest file `check_file_length.py` checks, and only tightens: it lowers
+   `max-complexity-allowed` and raises `fail_under` in `pyproject.toml`, lowers `max-lines`
+   in `file-length.toml`, and leaves an equal or stricter value unchanged. It is manual, not in
    `verify.yml`. When a measurement is missing or unparseable it exits 2, names it and leaves
-   `pyproject.toml` unchanged (see `references/python.md`, "Ratchet the thresholds").
+   both files unchanged (see `references/python.md`, "Ratchet the thresholds").
 
 ## Both languages in one repo
 
@@ -203,7 +218,8 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 ## When a gate fails later
 
 Fix the code, not the gate. The rules are in the language's `quality-gates.md` (which step 3
-copies into the repo's agent instructions): split complex functions and files, extract
+copies into the repo's agent instructions): split complex functions and long files by
+responsibility (never raise the file-length limit or exclude the file), extract
 duplicated logic, delete dead code, and add tests for changed logic. Make a failing test pass
 or delete it; never skip it or leave `.only` behind. Raise a threshold only when
 the user asks, in its own commit, with the reason.

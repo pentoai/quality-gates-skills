@@ -12,6 +12,7 @@ say a change is done.
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
+| File length | `pnpm metrics:file-length` (`file-length.json`: `maxLines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `maxLines`; it prints each path, its line count and the limit |
 | Duplication | `pnpm metrics:jscpd` (`.jscpd.json`) | duplication is above `threshold` % |
 | Function complexity | `pnpm metrics:cccc` (`cccc.toml`); Biome cognitive complexity and function length | a function is above a limit |
 | Import boundaries | `pnpm metrics:deps` (dependency-cruiser, `.dependency-cruiser.cjs`) | a circular import, or an import from a layer above (layers listed in `LAYERS`; empty by default, so only cycles fail) |
@@ -24,6 +25,8 @@ are in "Fixing a failing gate" in `references/calibration.md` of the quality-gat
 
 - Complexity, FTA or function length: split the function or file along its responsibilities;
   extract named helpers and replace branch ladders with lookup tables or early returns.
+- File length: split the file by responsibility into modules and import them back. Never raise
+  `maxLines`, add the file to `exclude` or join lines to get under the limit.
 - Duplication: extract the shared logic once, or accept the copy only when the two copies are
   expected to diverge.
 - knip: delete the unused export, file or dependency; add an entry or `ignore` to `knip.json`
@@ -50,6 +53,10 @@ names (for a transitive one, upgrade what pulls it in). Allow-list an advisory o
 fixed version exists, never to land a change: add its GHSA ID to `audit.ignore` in
 `pnpm-workspace.yaml` with the reason in a comment above it. When the step fails because the
 advisory service is unreachable, it is an outage, not a finding: rerun the job.
+
+After a change that improved a metric, run `pnpm test`, then `pnpm metrics:ratchet`. It lowers
+the FTA, cccc and file-length limits and raises the coverage floors to what the code measures,
+and never loosens one. Commit its change on its own.
 
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.

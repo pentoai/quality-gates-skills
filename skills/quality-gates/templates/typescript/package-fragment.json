@@ -12,9 +12,10 @@
 		"metrics:fta": "fta . --config-path fta.json",
 		"metrics:jscpd": "jscpd .",
 		"metrics:cccc": "node scripts/cccc-check.ts",
+		"metrics:file-length": "node scripts/file-length.ts",
 		"metrics:ratchet": "node scripts/metrics-ratchet.ts",
 		"metrics:deps": "depcruise src --config .dependency-cruiser.cjs",
-		"metrics:check": "pnpm metrics:fta --output-limit 10 && pnpm metrics:jscpd && pnpm metrics:cccc",
+		"metrics:check": "pnpm metrics:fta --output-limit 10 && pnpm metrics:jscpd && pnpm metrics:cccc && pnpm metrics:file-length",
 		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm metrics:check && pnpm metrics:deps && pnpm lint:unused",
 		"prepare": "husky && node scripts/cccc-install.ts"
 	},
