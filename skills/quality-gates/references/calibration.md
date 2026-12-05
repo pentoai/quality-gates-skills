@@ -30,6 +30,7 @@ TypeScript:
 | cccc | `node scripts/cccc-check.ts` | `cognitive max`, `cyclomatic max` in the summary line |
 | Coverage | `pnpm exec vitest run --coverage` with `thresholds` removed | lines and functions % per area |
 | knip | `pnpm lint:unused` | each finding |
+| Focused and skipped tests | `pnpm exec biome lint --only=suspicious/noFocusedTests --only=suspicious/noSkippedTests --max-diagnostics=none` | each finding |
 | dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
 | tsc strict flags | `pnpm typecheck` after each added flag | error count per flag |
 | gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
@@ -43,6 +44,7 @@ Python:
 | Cyclomatic complexity and size | `uv run ruff check --select C901,PLR0911,PLR0912,PLR0913,PLR0915 --exit-zero --output-format concise` | the highest value in each `(n > limit)` |
 | jscpd | `uv run pre-commit run jscpd --all-files` | the "Total" duplication % |
 | Coverage | `uv run pytest --cov-fail-under=0` | total and per-file % |
+| Skipped tests | `uv run python scripts/check_test_skips.py` | each `file:line` it lists |
 | vulture | `uv run vulture` | each finding |
 | deptry | `uv run deptry .` | each finding |
 | import-linter | `uv run lint-imports` | the "broken" count and each contract name |
@@ -109,9 +111,17 @@ Python:
   advisories (pip-audit), and there is no threshold. Upgrade each vulnerable dependency to its
   fixed version now; it is usually a lockfile change. Allow-list an advisory only when no fix
   exists or the vulnerable code is unreachable, with the reason, the date and who allowed it
-  written next to the entry (`auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, or
+  written next to the entry (`audit.ignore` in `pnpm-workspace.yaml`, or
   `--ignore-vuln` with a comment in `verify.yml`; see "Dependency audit" in the language's
   reference). Remove the entry once a fix ships.
+- **Focused and skipped tests:** the default is 0 findings, and there is no threshold. Remove
+  every `.only` now. For each existing skip, run the test: if it passes, unskip it; if it
+  fails, list it for the user, who decides between fixing it now and deleting it. In Python a
+  skip about the environment (a platform, an optional dependency) or a tracked bug may stay
+  once it has a `reason=` saying so. In TypeScript, a skip the user wants to keep for now is
+  suppressed in place with the reason (`// biome-ignore lint/suspicious/noSkippedTests: flaky
+  on CI, fix tracked in #123`), counted in the quality-gates section of the agent
+  instructions, and removed when it is fixed; never add one to land a change.
 - **tsc strict flags:** add `strict` first. Add `noUncheckedIndexedAccess` only if its error
   count is small enough to fix now or the user agrees to fix them; it is the most valuable and
   the noisiest. The rest (`noFallthroughCasesInSwitch`, `noImplicitOverride`,
@@ -174,12 +184,14 @@ with the reason (§3 and §4 above).
 | `assert` in production code | Ruff `S101`: `python -O` strips asserts, so the check can vanish | Raise a real error (`ValueError`, `TypeError`) or narrow the type with an `isinstance` check; keep `assert` in `tests/` | `# noqa: S101` in `src/`, widening the `tests/**` exemption or removing `S101` |
 | Types | `tsc` or mypy reports an error | Fix the type at its source; narrow with a type guard | `any`, `as` casts, `@ts-expect-error`, `# type: ignore` or relaxing `strict` |
 | Tests and coverage | A test fails, or coverage drops below the floor | Fix the code, or add tests for the logic you changed | Lowering the floor, deleting the test or growing `omit` / `exclude` |
+| Focused tests | Biome `lint/suspicious/noFocusedTests`: `Don't focus the test.` on an `it.only`, `describe.only` or `test.only`, so the rest of the suite stopped running | Remove `.only` and run the whole suite; fix what the other tests now report | A `biome-ignore` comment, turning the rule off, or moving the other tests out of the suite |
+| Skipped tests | Biome `lint/suspicious/noSkippedTests`: `Don't disable tests.` on an `it.skip`, `describe.skip` or `xit`; or `check_test_skips.py`: `tests/test_x.py:6: pytest.mark.skip has no reason=` (also `skipif`, `xfail`, `pytest.skip()`) | Make the test pass or delete it, never skip it. In Python only, a skip about the environment (a platform, an optional dependency) or a tracked bug stays, with `reason=` saying so | Skipping a failing test to land a change, a vague `reason="flaky"`, commenting the test out, a new `biome-ignore` comment, or removing the rule or the `test-skips` hook |
 | File maintainability | A file's FTA score is above `score_cap` | Split the file by responsibility | Raising `score_cap` or adding the file to `exclude_filenames` |
 | Duplication | jscpd finds clones above the threshold | Extract the shared logic once | Raising `threshold` or wrapping the clone in `jscpd:ignore` |
 | Import boundaries | A cycle, or an import from a layer above | Move the shared code into a lower module; make the import point down | Adding a rule exception, an `ignore_imports` entry or emptying `LAYERS` / `layers` |
 | Dead code and dependencies | knip, vulture or deptry reports an unused or missing item | Delete the dead code; add or remove the dependency | Adding it to `ignore` lists or lowering vulture's confidence to hide it |
 | Secrets | gitleaks prints `leaks found: N` with the `RuleID`, `File` and `Line` of each finding (for example `RuleID: aws-access-token`) | Remove the secret from the change and read it from the environment or a secret manager; rotate it, because it was on disk and may already be in a commit or a log; in tests use an obviously fake value built at runtime | Allow-listing a real secret (`.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment), `--no-verify`, or only removing the line while leaving the secret live |
-| Dependency audit | `pnpm audit` prints `N vulnerabilities found` with each package, its patched versions and its GHSA link; pip-audit prints a table of name, version, advisory ID and fix versions | Upgrade the dependency to a fixed version (for a transitive one, upgrade what pulls it in or add an override). Only when no fix exists, allow-list the advisory with its reason next to the entry (`auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, or `--ignore-vuln` with a comment in `verify.yml`). When the advisory service is unreachable, rerun the job | Allow-listing an advisory that has a fix, an entry without a reason, `--ignore-registry-errors`, `continue-on-error`, lowering `--audit-level`, or moving the dependency to `devDependencies` / a dependency group to hide it |
+| Dependency audit | `pnpm audit` prints `N vulnerabilities found` with each package, its patched versions and its GHSA link; pip-audit prints a table of name, version, advisory ID and fix versions | Upgrade the dependency to a fixed version (for a transitive one, upgrade what pulls it in or add an override). Only when no fix exists, allow-list the advisory with its reason next to the entry (`audit.ignore` in `pnpm-workspace.yaml`, or `--ignore-vuln` with a comment in `verify.yml`). When the advisory service is unreachable, rerun the job | Allow-listing an advisory that has a fix, an entry without a reason, `--ignore-registry-errors`, `continue-on-error`, lowering `--audit-level`, or moving the dependency to `devDependencies` / a dependency group to hide it |
 | Git hooks | A hook rejects the commit | Read the failing gate's output and fix that gate | `git commit --no-verify` or editing the hook |
 | CI | `verify.yml` fails on a pull request | Reproduce it locally with `pnpm verify` or `uv run pre-commit run --all-files` and fix the cause | Skipping the step, `continue-on-error` or retrying until it passes |
 | One command for everything | `pnpm verify` or `pre-commit run --all-files` fails | Fix the first failing gate in the output, then rerun | Dropping a step from the command |

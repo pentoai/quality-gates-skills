@@ -78,8 +78,8 @@ jobs:
       # left out. High and critical advisories fail. CI only, never a hook: it needs the
       # network and its result changes without a code change. An unreachable advisory service
       # fails the step too (no --ignore-registry-errors); rerun the job. Allow-list an advisory
-      # with no fix in `auditConfig.ignoreGhsas` in pnpm-workspace.yaml, the reason in a comment
-      # above it.
+      # with no fix in `audit.ignore` in pnpm-workspace.yaml (pnpm 11.16+), the reason in a
+      # comment above it.
       - name: Dependency audit
         run: pnpm audit --prod --audit-level=high
 

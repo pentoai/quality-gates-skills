@@ -3,7 +3,7 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
-## [0.7.0] - 2026-12-05
+## [0.8.0] - 2026-12-05
 
 - Both templates: a dependency vulnerability audit in `verify.yml`, CI only (it needs the
   network and its result changes without a code change). TypeScript runs
@@ -11,11 +11,22 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
   runs pip-audit 2.10.1 through `uvx` on `uv export --no-default-groups --no-emit-project`
   (`[project] dependencies`, no groups or extras). An unreachable advisory service fails the
   step; rerun the job. The references and `quality-gates.md` say how to allow-list an advisory
-  with no fix and where its reason goes (`auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`,
-  which replaces pnpm 10's `ignoreCves`; `--ignore-vuln` with a comment in `verify.yml`), and
+  with no fix and where its reason goes (`audit.ignore` in `pnpm-workspace.yaml`,
+  which replaces pnpm 10's `auditConfig.ignoreCves`; `--ignore-vuln` with a comment in `verify.yml`), and
   `calibration.md` has a Dependency audit remediation row. `validate-templates` fails when
   the audit step is missing from a `verify.yml` or runs in a hook, `pnpm pins` covers the
   pip-audit pin, and `pnpm consistency` checks every pip-audit version mention.
+
+## [0.7.0] - 2026-12-05
+
+- Both templates refuse focused and unexplained skipped tests. TypeScript: `biome.json` makes
+  `noFocusedTests` and `noSkippedTests` errors, so every `.only` and every skip is refused.
+  Python: a new `test-skips` pre-commit hook runs `scripts/check_test_skips.py`, which refuses
+  `pytest.mark.skip`, `skipif` and `xfail` (and `pytest.skip()` / `pytest.xfail()` calls)
+  without a `reason=`; a skip with a reason is accepted. The asymmetry is deliberate: `it.skip`
+  cannot carry a reason, a pytest marker can. README, `SKILL.md`, both references, both
+  `quality-gates.md` and `calibration.md` (Focused tests and Skipped tests remediation rows)
+  say so, and the fixtures prove each refusal.
 
 ## [0.6.0] - 2026-12-05
 

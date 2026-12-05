@@ -8,6 +8,7 @@ say a change is done.
 | --- | --- | --- |
 | Secrets | gitleaks (pinned in `.husky/pre-commit`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `pnpm lint` (Biome; `pnpm lint:fix` writes fixes) | any Biome error |
+| Focused and skipped tests | `pnpm lint` (Biome `noFocusedTests`, `noSkippedTests`) | a test has `.only`, `.skip`, `.fixme`, `xit` or `xdescribe` |
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
@@ -32,6 +33,12 @@ are in "Fixing a failing gate" in `references/calibration.md` of the quality-gat
 - Coverage: add tests for the code you changed, or list a file in `EXTERNAL_SERVICE_DRIVERS`
   in `vitest.config.ts` only when it does nothing but drive an external service.
 
+Focused or skipped test: make the test pass or delete it, never skip it. `.only` makes the
+runner drop the rest of the suite; a skipped test silently stops testing. TypeScript refuses
+every skip because `it.skip` cannot carry a reason; the Python template accepts a skip only
+with `reason=`, which pytest prints. For a test that cannot run on some platform, use
+`it.skipIf(<real runtime condition>)`.
+
 gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
 tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a
 fake test value) is allowed only with a `// gitleaks:allow <why>` comment on that line or an
@@ -40,7 +47,7 @@ secret. When the hook says gitleaks is missing, run the install command it print
 
 Dependency audit: when it lists an advisory, upgrade the dependency to the fixed version it
 names (for a transitive one, upgrade what pulls it in). Allow-list an advisory only when no
-fixed version exists, never to land a change: add its GHSA ID to `auditConfig.ignoreGhsas` in
+fixed version exists, never to land a change: add its GHSA ID to `audit.ignore` in
 `pnpm-workspace.yaml` with the reason in a comment above it. When the step fails because the
 advisory service is unreachable, it is an outage, not a finding: rerun the job.
 

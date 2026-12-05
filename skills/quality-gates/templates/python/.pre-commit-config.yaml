@@ -48,6 +48,15 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Neither Ruff nor pytest checks this, so a small AST script does it: every skip and xfail
+      # (marker or call) must say why, or a failing test could quietly stop running.
+      - id: test-skips
+        name: test skips (skip and xfail need a reason)
+        entry: uv run python scripts/check_test_skips.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: pytest
         name: pytest (tests and coverage)
         entry: uv run pytest -q

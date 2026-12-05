@@ -22,6 +22,7 @@ system Node when there is one and downloads one otherwise).
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout; keep the `gitleaks` hook first |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
+| `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
 
@@ -133,6 +134,30 @@ comment above the step, one line per ID:
 
 `pnpm pins` reports when pip-audit has a newer release.
 
+## Skipped tests
+
+The `test-skips` hook runs `scripts/check_test_skips.py`, which reads every file under
+`tests/` and refuses `@pytest.mark.skip`, `@pytest.mark.skipif` and `@pytest.mark.xfail`
+without a non-empty `reason=`, wherever the marker sits (a decorator, `pytestmark`,
+`pytest.param(marks=...)`), and a `pytest.skip()` or `pytest.xfail()` call with no reason. It
+prints `tests/test_x.py:6: pytest.mark.skip has no reason=` for each one. Neither Ruff nor
+pytest has a rule for this, so the script parses the files with `ast`; it needs no
+dependency. When tests live elsewhere, pass the paths to the hook entry
+(`uv run python scripts/check_test_skips.py tests src/your_package`).
+
+An agent that cannot make a test pass is tempted to skip it, and the suite then silently stops
+testing that behaviour. The fix is to make the test pass or delete it, never to skip it. A
+skip with a reason is accepted for what is not the test's fault: a platform it cannot run on,
+an optional dependency, a bug tracked elsewhere
+(`@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")`). pytest prints the
+reason with every run (`-rs`), so the skip stays visible.
+
+The TypeScript template refuses every skip instead. The asymmetry is on purpose: `it.skip`
+takes no reason the runner keeps, and Biome's `noSkippedTests` cannot require one, so a
+TypeScript skip is always unexplained, while a pytest marker carries its reason where it is
+read. pytest has no `.only`: focusing is a command-line choice (`-k`, a path), so nothing can
+be left focused in a commit.
+
 ## Ratchet the thresholds
 
 `scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`:
@@ -186,7 +211,8 @@ With the project in `backend/`:
   `files: ^backend/`. `--project` keeps the root as the working directory, so the staged paths
   pre-commit passes still resolve, and Ruff finds `backend/pyproject.toml` from each file.
 - Repo-wide hooks: `entry: uv run --directory backend mypy` (and the same for pytest,
-  complexipy, vulture, deptry), so each tool runs inside the project and reads its config.
+  complexipy, vulture, deptry and `python scripts/check_test_skips.py`), so each tool runs
+  inside the project and reads its config.
 - When a root `package.json` uses husky, `.husky/pre-commit` ends with
   `uv run --project backend pre-commit run`, and `pre-commit install` is not run. The root
   `.jscpd.json` covers both languages; drop the `jscpd` hook. See "Both languages in one repo"

@@ -124,17 +124,19 @@ vulnerable code is unreachable, allow-list the advisory in `pnpm-workspace.yaml`
 reason in a comment directly above the entry:
 
 ```yaml
-auditConfig:
-  ignoreGhsas:
+audit:
+  ignore:
     # GHSA-xxxx-xxxx-xxxx (pkg <= 1.2.3): no patched release yet; we never pass untrusted
     # input to pkg.parse. Revisit when 1.2.4 ships. Allowed by <name>, 2026-12-05.
     - GHSA-xxxx-xxxx-xxxx
 ```
 
-pnpm 11 matches advisories by GHSA ID (the "More info" link in the report) and reads only
-`ignoreGhsas`. pnpm 10 and earlier used `auditConfig.ignoreCves` with CVE IDs, in
-`pnpm-workspace.yaml` or under `"pnpm"` in `package.json`; pnpm 11 ignores both. With npm, yarn
-or bun, see "Package manager" below.
+pnpm 11 matches advisories by GHSA ID (the "More info" link in the report). `audit.ignore`
+needs pnpm 11.16 or later; before that the key was `auditConfig.ignoreGhsas`, which still works
+but is deprecated and goes away in the next major. pnpm 10 and earlier used
+`auditConfig.ignoreCves` with CVE IDs, in `pnpm-workspace.yaml` or under `"pnpm"` in
+`package.json`; pnpm 11 no longer reads it, so move each entry to `audit.ignore` with its GHSA
+ID. With npm, yarn or bun, see "Package manager" below.
 
 ## Existing violations of the anti-slop rules
 
@@ -143,6 +145,27 @@ A repo that already breaks them fixes what a safe fix covers, then suppresses th
 place with a reason, as in `references/calibration.md` §3 (for example
 `// biome-ignore lint/suspicious/noExplicitAny: legacy payload, typed in #123`). Do not turn
 the rules off.
+
+## Focused and skipped tests
+
+`biome.json` makes `noFocusedTests` and `noSkippedTests` errors. The first refuses `.only`
+(`it.only`, `describe.only`, `test.only`): a focused test left in a commit makes the runner
+skip the rest of the suite, so CI goes green while testing one file. The second refuses every
+disabled test (`.skip`, `.fixme`, `xit`, `xdescribe`, `xtest`). An agent that cannot make a
+test pass is tempted to skip it, and the suite then silently stops testing that behaviour.
+The fix is to make the test pass or delete it, never to skip it.
+
+TypeScript refuses every skip, while the Python template allows a skip that carries a
+`reason=`. The asymmetry is on purpose: `it.skip` takes no reason the runner keeps or reports,
+and Biome's rule has no option to require one, so a TypeScript skip is always unexplained.
+pytest's `skip`, `skipif` and `xfail` markers take a `reason` that pytest prints with every
+run, so a Python skip can say why in the place where it is read. A test that cannot run in
+some environment uses Vitest's `it.skipIf(condition)` or `it.runIf(condition)` with a real
+runtime condition (`process.platform === "win32"`); Biome does not flag those, and
+`skipIf(true)` is a skip like any other.
+
+Biome's fix for both rules is unsafe, so `pnpm lint:fix` and lint-staged leave them for a
+person to resolve. On an existing codebase, follow `references/calibration.md` §3.
 
 ## Package manager
 
@@ -154,7 +177,7 @@ the rules off.
 | CI install | `pnpm install --frozen-lockfile` | `npm ci` | `yarn install --immutable` | `bun install --frozen-lockfile` |
 | `setup-node` cache | `pnpm` | `npm` | `yarn` | none (use `oven-sh/setup-bun`) |
 | Dependency audit | `pnpm audit --prod --audit-level=high` | `npm audit --omit=dev --audit-level=high` | `yarn npm audit --environment production --severity high --recursive` | `bun audit --prod --audit-level=high` |
-| Allow-list an advisory | `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml` | none built in: upgrade through `overrides` | `npmAuditIgnoreAdvisories` in `.yarnrc.yml` | `--ignore <CVE>` in the step |
+| Allow-list an advisory | `audit.ignore` in `pnpm-workspace.yaml` | none built in: upgrade through `overrides` | `npmAuditIgnoreAdvisories` in `.yarnrc.yml` | `--ignore <CVE>` in the step |
 
 Rewrite every `pnpm` in `package.json` scripts, `.husky/*` and `verify.yml`. For npm, yarn
 and bun, drop the `pnpm/action-setup` step from `verify.yml`. Whatever the manager, write the

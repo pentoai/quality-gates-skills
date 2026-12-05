@@ -138,6 +138,17 @@ test("fails naming Secrets when the gitleaks remediation row is missing", () => 
 	assert.match(result.stderr, /gate "Secrets" has no row/);
 });
 
+for (const gate of ["Focused tests", "Skipped tests"]) {
+	test(`fails naming ${gate} when its remediation row is missing`, () => {
+		const result = runCheck(validFiles, {
+			[calibration]: (text) =>
+				text.replace(new RegExp(`^\\| ${gate} \\| Biome .*\\n`, "m"), ""),
+		});
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, new RegExp(`gate "${gate}" has no row`));
+	});
+}
+
 const tsVerify =
 	"skills/quality-gates/templates/typescript/github/workflows/verify.yml";
 
