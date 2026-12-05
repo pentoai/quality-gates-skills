@@ -38,7 +38,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts` | `scripts/` | nothing |
-| `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager |
+| `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | commands per package manager |
@@ -57,10 +57,49 @@ Then:
   "verbatimModuleSyntax": true, "skipLibCheck": true`.
 - If `tsconfig.json` has no `include`, make sure it does not pick up `node_modules`, build
   output or agent folders (`.claude`, `.agents`).
+- Install the pinned gitleaks binary (see "Secrets (gitleaks)" below), or the first commit
+  fails with the install command.
 - Run `pnpm lint:fix` once, then `pnpm verify`.
 
 cccc is a release binary for macOS and Linux. On Windows the install and the check skip with a
 warning, and CI still runs it.
+
+## Secrets (gitleaks)
+
+gitleaks is a Go binary, not an npm package. `.husky/pre-commit` pins it
+(`GITLEAKS_VERSION=8.30.1`), scans the staged changes first, and fails with the install
+command when gitleaks is missing or is another version. Install it once per machine:
+
+```sh
+mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C ~/.local/bin gitleaks
+```
+
+(swap `linux_x64` for `darwin_arm64`, `darwin_x64` or `linux_arm64`, and make sure
+`~/.local/bin` is on `PATH`). `verify.yml` downloads the same version, checks it against
+`GITLEAKS_SHA256`, and scans the pull request's commits (or the pushed commits on `main`), so a
+commit made with `--no-verify` is still caught. To move to a new version, change
+`GITLEAKS_VERSION` in `.husky/pre-commit` and `verify.yml` and `GITLEAKS_SHA256` from the
+release's `checksums.txt`, in one commit.
+
+A real secret is never allowed: remove it, rotate it, and read it from the environment. A
+false positive (a test fixture, a public identifier that looks like a key) is allowed in one
+of two ways, and the reason is always written down where the allow is:
+
+- One line: end it with a `gitleaks:allow` comment that says why, for example
+  `const sample = "..."; // gitleaks:allow fake key for the parser test, not a credential`.
+- A file or pattern: a `.gitleaks.toml` at the repo root that keeps the default rules and adds
+  an allowlist whose `description` is the reason:
+
+  ```toml
+  [extend]
+  useDefault = true
+
+  [[allowlists]]
+  description = "Recorded HTTP fixtures with fake tokens; nothing in them is a credential"
+  paths = ['''^test/fixtures/http/''']
+  ```
+
+Say why in the commit message too. Never widen an allowlist to land a change.
 
 ## Existing violations of the anti-slop rules
 
@@ -170,7 +209,8 @@ add a separate CI job that runs `pnpm exec playwright install --with-deps chromi
 
 ## Other CI providers
 
-The job is: checkout with full history, install Node from `.nvmrc`, frozen install,
-`verify`, `build`, and on pull requests `jscpd . --baseline-from-ref origin/main
+The job is: checkout with full history, install the pinned gitleaks and check its checksum,
+`gitleaks git --log-opts="<base>..<head>"` over the new commits, install Node from `.nvmrc`,
+frozen install, `verify`, `build`, and on pull requests `jscpd . --baseline-from-ref origin/main
 --fail-on-new-clones`. GitLab CI and others express the same steps; set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.

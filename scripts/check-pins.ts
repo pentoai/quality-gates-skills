@@ -4,15 +4,18 @@
  * Run `pnpm pins [--strict]`. It always exits 0 unless `--strict` is set, and then it exits
  * 1 when a row is outdated or unknown.
  *
- * Covers npm devDependencies in `package-fragment.json`, jscpd, the cccc version and
- * GitHub Actions pinned by SHA. Python package pins (ruff, mypy, pre-commit revs) are out
- * of scope. For cccc it compares versions only; it does not check the checksum.
- * Set GITHUB_TOKEN to look up actions and cccc without hitting the anonymous rate limit.
+ * Covers npm devDependencies in `package-fragment.json`, jscpd, the cccc version, the
+ * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml) and GitHub Actions pinned
+ * by SHA. A gitleaks pin that is not an exact version (a tag such as `latest` or `v8`) is
+ * `unparsed`. Python package pins (ruff, mypy, pre-commit revs) are out of scope. For cccc
+ * and gitleaks it compares versions only; it does not check the checksum.
+ * Set GITHUB_TOKEN to look up actions, cccc and gitleaks without hitting the anonymous rate
+ * limit.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-export type Kind = "npm" | "action" | "cccc";
+export type Kind = "npm" | "action" | "cccc" | "gitleaks";
 
 export type Pin = {
 	name: string;
@@ -36,6 +39,10 @@ const semver = /^\d+\.\d+\.\d+$/;
 const actionLine =
 	/uses:\s*([\w.-]+\/[\w.-]+(?:\/[\w./-]+)?)@[0-9a-f]{40}\s+#\s*v?(\d+(?:\.\d+){0,2})\s*$/;
 const rateLimited = "rate-limited/no token";
+const releaseRepos: Record<string, string> = {
+	cccc: "moznion/cccc",
+	gitleaks: "gitleaks/gitleaks",
+};
 
 class RateLimitError extends Error {}
 
@@ -70,6 +77,20 @@ function parseCccc(file: string, line: number, text: string): Parsed {
 	return { file, line, name: "cccc", kind: "cccc", version: match[1] ?? "" };
 }
 
+/** `GITLEAKS_VERSION=x.y.z` (shell) or `GITLEAKS_VERSION: x.y.z` (YAML env); uses are skipped. */
+function parseGitleaks(file: string, line: number, text: string): Parsed {
+	const match = /\bGITLEAKS_VERSION(?:=|:\s*)"?([^"\s]*)"?\s*$/.exec(text);
+	if (!match) return null;
+	if (!semver.test(match[1] ?? "")) return { file, line, text };
+	return {
+		file,
+		line,
+		name: "gitleaks",
+		kind: "gitleaks",
+		version: match[1] ?? "",
+	};
+}
+
 function parseDevDependency(file: string, line: number, text: string): Parsed {
 	const match = /^\s*"([^"]+)":\s*"([^"]*)"/.exec(text);
 	if (!match?.[1] || !semver.test(match[2] ?? "")) return { file, line, text };
@@ -88,6 +109,8 @@ export function parsePins(
 		let parsed: Parsed = null;
 		if (/\buses:/.test(text)) parsed = parseAction(file, line, text);
 		else if (/jscpd@/.test(text)) parsed = parseJscpd(file, line, text);
+		else if (/\bGITLEAKS_VERSION\b/.test(text))
+			parsed = parseGitleaks(file, line, text);
 		else if (basename(file) === "cccc-install.ts")
 			parsed = parseCccc(file, line, text);
 		else if (basename(file) === "package-fragment.json") {
@@ -153,7 +176,7 @@ export async function latestVersion(pin: Pin, env: Env): Promise<string> {
 	}
 	if (pin.kind === "action" && !env.token)
 		throw new RateLimitError(rateLimited);
-	const repo = pin.kind === "cccc" ? "moznion/cccc" : pin.name;
+	const repo = releaseRepos[pin.kind] ?? pin.name;
 	const url = `https://api.github.com/repos/${repo}/releases/latest`;
 	return field(await getJson(env, url, true), "tag_name").replace(/^v/, "");
 }

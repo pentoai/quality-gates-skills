@@ -1,8 +1,32 @@
-# Quality gates. Every commit runs Ruff on the staged files, then the repo-wide gates.
+# Quality gates. Every commit runs gitleaks on the staged changes, Ruff on the staged files,
+# then the repo-wide gates.
 # `uv run pre-commit run --all-files` runs everything on the whole tree; CI runs the same.
 repos:
   - repo: local
     hooks:
+      # gitleaks is a Go binary, not a Python package: it is not installed by uv. The version
+      # is pinned; with any other version, or none, the hook fails and prints the install
+      # command. It scans only the staged changes, so `--all-files` in CI checks nothing here;
+      # verify.yml scans the pull request's commits instead.
+      - id: gitleaks
+        name: gitleaks (secrets in staged changes)
+        entry: |-
+          bash -c '
+          GITLEAKS_VERSION=8.30.1
+          found="$(gitleaks version 2>/dev/null | sed "s/^v//")"
+          if [ "$found" != "$GITLEAKS_VERSION" ]; then
+            os="$(uname -s | tr A-Z a-z)"
+            arch="$(uname -m | sed "s/x86_64/x64/; s/aarch64/arm64/")"
+            echo "gitleaks $GITLEAKS_VERSION is required, found: ${found:-none}. Install it with:" >&2
+            echo "  mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_${os}_${arch}.tar.gz | tar -xz -C ~/.local/bin gitleaks" >&2
+            exit 1
+          fi
+          exec gitleaks git --pre-commit --staged --redact --verbose --no-banner
+          '
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: ruff-check
         name: ruff check (lint, import order, complexity)
         entry: uv run ruff check --fix

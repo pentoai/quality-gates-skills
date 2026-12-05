@@ -32,6 +32,7 @@ TypeScript:
 | knip | `pnpm lint:unused` | each finding |
 | dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
 | tsc strict flags | `pnpm typecheck` after each added flag | error count per flag |
+| gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
 
 Python:
 
@@ -45,6 +46,7 @@ Python:
 | deptry | `uv run deptry .` | each finding |
 | import-linter | `uv run lint-imports` | the "broken" count and each contract name |
 | mypy strict | `uv run mypy` with `strict = true`, then without | the error count in the last line |
+| gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
 
 ## 3. Choose thresholds
 
@@ -94,6 +96,13 @@ Python:
   the quality-gates section of the agent instructions. A new violation still fails. Remove
   entries as they are fixed; never add one to land a change. Or fill `layers` only with the
   layers that are already clean.
+- **gitleaks:** the default is 0 findings, and there is no threshold. The hook scans only
+  staged changes and CI only the new commits, so a secret already in the history does not
+  fail them, but it is still live. Tell the user about each one: it must be rotated (removing
+  it from the code does not revoke it). Once it is rotated, put its `Fingerprint` in
+  `.gitleaksignore` under a `#` comment saying when it was rotated, so a later full scan is
+  clean. For a false positive in new code, see "Secrets (gitleaks)" in the language's
+  reference.
 - **tsc strict flags:** add `strict` first. Add `noUncheckedIndexedAccess` only if its error
   count is small enough to fix now or the user agrees to fix them; it is the most valuable and
   the noisiest. The rest (`noFallthroughCasesInSwitch`, `noImplicitOverride`,
@@ -160,6 +169,7 @@ with the reason (§3 and §4 above).
 | Duplication | jscpd finds clones above the threshold | Extract the shared logic once | Raising `threshold` or wrapping the clone in `jscpd:ignore` |
 | Import boundaries | A cycle, or an import from a layer above | Move the shared code into a lower module; make the import point down | Adding a rule exception, an `ignore_imports` entry or emptying `LAYERS` / `layers` |
 | Dead code and dependencies | knip, vulture or deptry reports an unused or missing item | Delete the dead code; add or remove the dependency | Adding it to `ignore` lists or lowering vulture's confidence to hide it |
+| Secrets | gitleaks prints `leaks found: N` with the `RuleID`, `File` and `Line` of each finding (for example `RuleID: aws-access-token`) | Remove the secret from the change and read it from the environment or a secret manager; rotate it, because it was on disk and may already be in a commit or a log; in tests use an obviously fake value built at runtime | Allow-listing a real secret (`.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment), `--no-verify`, or only removing the line while leaving the secret live |
 | Git hooks | A hook rejects the commit | Read the failing gate's output and fix that gate | `git commit --no-verify` or editing the hook |
 | CI | `verify.yml` fails on a pull request | Reproduce it locally with `pnpm verify` or `uv run pre-commit run --all-files` and fix the cause | Skipping the step, `continue-on-error` or retrying until it passes |
 | One command for everything | `pnpm verify` or `pre-commit run --all-files` fails | Fix the first failing gate in the output, then rerun | Dropping a step from the command |

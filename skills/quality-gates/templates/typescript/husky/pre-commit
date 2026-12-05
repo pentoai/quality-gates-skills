@@ -1,3 +1,15 @@
+# gitleaks: refuse a commit whose staged changes add a secret. The version is pinned; with any
+# other version, or none, the hook fails and prints the install command.
+GITLEAKS_VERSION=8.30.1
+found="$(gitleaks version 2>/dev/null | sed 's/^v//')"
+if [ "$found" != "$GITLEAKS_VERSION" ]; then
+	os="$(uname -s | tr 'A-Z' 'a-z')"
+	arch="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')"
+	echo "gitleaks $GITLEAKS_VERSION is required, found: ${found:-none}. Install it with:" >&2
+	echo "  mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_${os}_${arch}.tar.gz | tar -xz -C ~/.local/bin gitleaks" >&2
+	exit 1
+fi
+gitleaks git --pre-commit --staged --redact --verbose --no-banner
 pnpm exec lint-staged
 pnpm typecheck
 pnpm test

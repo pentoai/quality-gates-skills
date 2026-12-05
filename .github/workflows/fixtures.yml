@@ -36,4 +36,18 @@ jobs:
 
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
 
+      # The hook templates refuse to run without the pinned gitleaks. Install the version and
+      # checksum the verify.yml template pins, so the two cannot drift.
+      - name: Install gitleaks
+        run: |
+          tpl=skills/quality-gates/templates/typescript/github/workflows/verify.yml
+          version="$(sed -n 's/^ *GITLEAKS_VERSION: //p' "$tpl")"
+          sha="$(sed -n 's/^ *GITLEAKS_SHA256: //p' "$tpl")"
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+
       - run: scripts/test-fixtures.sh ${{ matrix.fixture }}

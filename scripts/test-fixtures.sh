@@ -5,7 +5,7 @@
 # Usage: scripts/test-fixtures.sh [typescript|python|mixed ...]   (default: all three)
 # Each fixture is copied to a temp dir, so fixtures/ itself is never modified. KEEP=1 keeps
 # the temp dirs. Needs network (npm, PyPI, and the GitHub release that cccc-install.ts reads),
-# Node 24, pnpm and uv.
+# Node 24, pnpm, uv, and gitleaks at the version pinned in the hook templates.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -74,7 +74,9 @@ merge_mixed_config() { # <repo>
 		-e 's|entry: uv run ruff|entry: uv run --project backend ruff|' \
 		-e 's|entry: uv run (mypy\|pytest\|complexipy\|vulture\|deptry\|lint-imports)|entry: uv run --directory backend \1|' \
 		-e 's|^( +)types_or: \[python, pyi\]|&\n\1files: ^backend/|' \
+		-e '/# gitleaks is a Go binary/,/^$/d' \
 		-e '/- id: jscpd/,$d' .pre-commit-config.yaml
+	! grep -q 'id: gitleaks' .pre-commit-config.yaml || fail "gitleaks hook still in .pre-commit-config.yaml"
 	echo 'uv run --project backend pre-commit run' >> .husky/pre-commit
 	cat > .jscpd.json <<'JSON'
 {
@@ -157,6 +159,41 @@ PY_BAD='import os
 
 def noisy() -> None:
     print("debug")'
+
+# gitleaks: a staged fake AWS access key is refused with its rule named, and the same file
+# without the key commits. The key is split in two so this script holds no key-shaped string.
+FAKE_AWS_KEY="AKIA""QYLPMN5HHHFPZAM2"
+assert_secret_refused() { # <repo>
+	local repo="$1"
+	assert_bad_commit_refused "$repo" .env.example "AWS_ACCESS_KEY_ID=$FAKE_AWS_KEY" aws-access-token
+	cd "$repo"
+	printf 'AWS_ACCESS_KEY_ID=\n' > .env.example
+	git add .env.example
+	git commit -q -m "Add an env example without the key" || fail "the commit without the key was refused"
+	echo "accepted as expected: .env.example without the key"
+}
+
+# With another gitleaks version on PATH the hook must refuse the commit and print the install
+# command, never pass. A missing binary takes the same branch (found: none).
+assert_wrong_gitleaks_refused() { # <repo>
+	local repo="$1" before
+	mkdir -p "$WORK/fake-gitleaks"
+	printf '#!/bin/sh\necho 8.0.0\n' > "$WORK/fake-gitleaks/gitleaks"
+	chmod +x "$WORK/fake-gitleaks/gitleaks"
+	cd "$repo"
+	before="$(git rev-parse HEAD)"
+	printf 'AWS_REGION=eu-west-1\n' >> .env.example
+	git add .env.example
+	if PATH="$WORK/fake-gitleaks:$PATH" git commit -q -m "Commit with the wrong gitleaks" > "$WORK/gitleaks.log" 2>&1; then
+		cat "$WORK/gitleaks.log"
+		fail "the hook passed with gitleaks 8.0.0 instead of the pinned version"
+	fi
+	[ "$(git rev-parse HEAD)" = "$before" ] || fail "HEAD moved after the refused commit"
+	grep -q "is required, found: 8.0.0" "$WORK/gitleaks.log" && grep -q "curl -sSfL https://github.com/gitleaks" "$WORK/gitleaks.log" \
+		|| { cat "$WORK/gitleaks.log"; fail "the hook did not print the gitleaks install command"; }
+	echo "refused as expected: wrong gitleaks version, install command printed"
+	git checkout -q HEAD -- .env.example
+}
 
 commit_clean() { # <repo>: a good commit must pass the hooks
 	cd "$1"
@@ -318,6 +355,9 @@ test_typescript() {
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 	step "typescript: any, non-null assertion and empty block are refused"
 	assert_slop_rules "$repo"
+	step "typescript: a fake AWS key is refused by gitleaks, the file without it commits"
+	assert_secret_refused "$repo"
+	assert_wrong_gitleaks_refused "$repo"
 }
 
 test_python() {
@@ -346,6 +386,9 @@ test_python() {
 	assert_slop_refused "$repo" assert_in_src.py S101
 	assert_slop_clean_passes "$repo"
 	assert_bad_commit_refused "$repo" src/demo_app/noisy.py "$PY_BAD"
+	step "python: a fake AWS key is refused by gitleaks, the file without it commits"
+	assert_secret_refused "$repo"
+	assert_wrong_gitleaks_refused "$repo"
 }
 
 test_mixed() {

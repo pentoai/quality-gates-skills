@@ -19,7 +19,7 @@ system Node when there is one and downloads one otherwise).
 | Template | Destination | Adapt |
 | --- | --- | --- |
 | `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; `[tool.importlinter] root_package` (set it to the import package) and the `layers` list (fill it with the package's modules, top layer first; leave it empty when none are clear yet); coverage `source` to the logic layers; vulture settings per framework (below) |
-| `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout |
+| `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout; keep the `gitleaks` hook first |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
@@ -31,6 +31,8 @@ Then:
   their caches with their own `.gitignore`.
 - Run `uv run pre-commit install` once. Unlike husky, nothing installs the hook on clone, so
   the `quality-gates.md` block tells people and agents to run it after cloning.
+- Install the pinned gitleaks binary (see "Secrets (gitleaks)" below), or every hook run
+  fails with the install command.
 - Run `uv run ruff check --fix && uv run ruff format`, then
   `uv run pre-commit run --all-files`.
 
@@ -52,6 +54,44 @@ gets its first test for the package's core logic in this change.
 
 Entry points named in `[project.scripts]` are called by the installer, not by code, so vulture
 reports them: add their function names to `ignore_names` in `[tool.vulture]`.
+
+## Secrets (gitleaks)
+
+gitleaks is a Go binary, not a Python package, so uv does not install it. The `gitleaks`
+hook in `.pre-commit-config.yaml` pins it (`GITLEAKS_VERSION=8.30.1`), scans the staged
+changes first, and fails with the install command when gitleaks is missing or is another
+version. Install it once per machine:
+
+```sh
+mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C ~/.local/bin gitleaks
+```
+
+(swap `linux_x64` for `darwin_arm64`, `darwin_x64` or `linux_arm64`, and make sure
+`~/.local/bin` is on `PATH`). `verify.yml` downloads the same version, checks it against
+`GITLEAKS_SHA256` (the `pre-commit` step needs it too), and scans the pull request's commits
+(or the pushed commits on `main`), so a commit made with `--no-verify` is still caught. To move to a new version, change
+`GITLEAKS_VERSION` in `.pre-commit-config.yaml` and `verify.yml` and `GITLEAKS_SHA256` from the
+release's `checksums.txt`, in one commit.
+
+A real secret is never allowed: remove it, rotate it, and read it from the environment. A
+false positive (a test fixture, a public identifier that looks like a key) is allowed in one
+of two ways, and the reason is always written down where the allow is:
+
+- One line: end it with a `gitleaks:allow` comment that says why, for example
+  `SAMPLE = "..."  # gitleaks:allow fake key for the parser test, not a credential`.
+- A file or pattern: a `.gitleaks.toml` at the repo root that keeps the default rules and adds
+  an allowlist whose `description` is the reason:
+
+  ```toml
+  [extend]
+  useDefault = true
+
+  [[allowlists]]
+  description = "Recorded HTTP fixtures with fake tokens; nothing in them is a credential"
+  paths = ['''^tests/fixtures/http/''']
+  ```
+
+Say why in the commit message too. Never widen an allowlist to land a change.
 
 ## Ratchet the thresholds
 
@@ -134,7 +174,10 @@ virtualenv, use the tool names alone and activate the virtualenv first; in CI, i
 - **pylint.** Ruff implements most of its checks; keep pylint only for checks the user relies
   on that Ruff lacks.
 - **An existing `.pre-commit-config.yaml`.** Merge the hooks above into it and keep the
-  repo's own hooks (YAML checks, secret scanning, end-of-file fixers).
+  repo's own hooks (YAML checks, end-of-file fixers). An existing gitleaks hook from the
+  upstream repo (`repo: https://github.com/gitleaks/gitleaks`) can stay instead of the local
+  one if its `rev` is a commit SHA; keep the verify.yml scan either way. Ask before replacing
+  another secret scanner (detect-secrets, trufflehog).
 
 ## prek
 
@@ -152,7 +195,8 @@ in the one command, add `--hook-stage pre-push`: hooks without `stages` run in e
 
 ## Other CI providers
 
-The job is: checkout with full history, install uv, `uv sync --locked`,
+The job is: checkout with full history, install the pinned gitleaks and check its checksum,
+`gitleaks git --log-opts="<base>..<head>"` over the new commits, install uv, `uv sync --locked`,
 `uv run pre-commit run --all-files`, and on pull requests
 `npx jscpd . --baseline-from-ref origin/main --fail-on-new-clones`. Set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.
