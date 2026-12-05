@@ -40,5 +40,12 @@ fake test value) is allowed only with a `# gitleaks:allow <why>` comment on that
 `[[allowlists]]` entry in `.gitleaks.toml` whose `description` says why, never to land a real
 secret. When the hook says gitleaks is missing, run the install command it prints.
 
+After a change that improved a metric, run `uv run pytest`, then
+`uv run python scripts/metrics_ratchet.py`. It reads the highest complexipy complexity and the
+coverage total, lowers `max-complexity-allowed` and raises `fail_under` in `pyproject.toml`,
+and never loosens either. It runs by hand only, not in the hooks or `verify.yml`. When a
+measurement is missing (no `.coverage` data, complexipy not installed) it exits 2, names the
+measurement and changes nothing. Commit its change on its own.
+
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.

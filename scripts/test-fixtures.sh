@@ -60,6 +60,7 @@ apply_python() { # <repo> <project dir> <package>
 	printf '.coverage\nhtmlcov/\n' >> "$repo/.gitignore"
 	cp "$TPL/python/.pre-commit-config.yaml" "$repo/"
 	cp "$TPL/python/.jscpd.json" "$repo/"
+	cp -r "$TPL/python/scripts" scripts
 	cat "$TPL/python/quality-gates.md" >> "$repo/AGENTS.md"
 	uv run ruff check --fix
 	uv run ruff format
@@ -249,6 +250,21 @@ assert_cycle_step_needs_rule() { # <repo>
 	git clean -fdq src
 }
 
+# references/python.md "Ratchet the thresholds": the fixture's code is simpler and better
+# covered than the template defaults, so the first run must lower or raise a threshold and a
+# second run must change nothing. pyproject.toml is then restored from the index.
+assert_py_ratchet() { # <repo>
+	cd "$1"
+	uv run pytest -q > /dev/null
+	uv run python scripts/metrics_ratchet.py | tee "$WORK/ratchet.log"
+	grep -Eq '^pyproject.toml: (max-complexity-allowed|fail_under) ' "$WORK/ratchet.log" \
+		|| fail "metrics_ratchet changed no threshold"
+	uv run python scripts/metrics_ratchet.py | grep -q "nothing changed" \
+		|| fail "a second metrics_ratchet run changed a threshold"
+	git diff --quiet -- pyproject.toml && fail "metrics_ratchet did not write pyproject.toml"
+	git checkout -q -- pyproject.toml
+}
+
 # Python twin of assert_boundary_refused: copy a violation set into the package, expect
 # `uv run lint-imports` to exit non-zero naming the broken contract, and remove it again.
 assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
@@ -354,6 +370,8 @@ test_python() {
 	step "python: pre-commit install"; uv run pre-commit install
 	grep -q pre-commit .git/hooks/pre-commit || fail ".git/hooks/pre-commit missing"
 	check_python_gates "$repo" .
+	step "python: metrics_ratchet tightens pyproject.toml, then finds nothing to change"
+	assert_py_ratchet "$repo"
 	step "python: good commit passes, bad commit is refused"
 	commit_clean "$repo"
 	step "python: clean fixture passes the boundary gate"

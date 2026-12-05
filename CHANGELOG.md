@@ -3,7 +3,7 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
-## [0.5.0] - 2026-12-05
+## [0.6.0] - 2026-12-05
 
 - Both templates: a gitleaks 8.30.1 secrets gate. The husky and pre-commit hooks scan the
   staged changes first and fail with the install command when gitleaks is missing or another
@@ -13,6 +13,14 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
   allowlist, with the reason written there), and `calibration.md` has a Secrets remediation
   row. `pnpm pins` and `pnpm consistency` cover the gitleaks pin and checksum, and the
   fixtures prove a fake AWS access key is refused.
+
+## [0.5.0] - 2026-12-05
+
+- Python template: `scripts/metrics_ratchet.py` lowers `max-complexity-allowed` in
+  `[tool.complexipy]` to the highest complexity complexipy measures and raises coverage
+  `fail_under` to the measured total (rounded down), and never loosens either. It is run by
+  hand (`uv run python scripts/metrics_ratchet.py` after `uv run pytest`), not in
+  `verify.yml`, and exits 2 without writing when a measurement is missing.
 
 ## [0.4.0] - 2026-12-01
 

@@ -21,6 +21,7 @@ system Node when there is one and downloads one otherwise).
 | `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; `[tool.importlinter] root_package` (set it to the import package) and the `layers` list (fill it with the package's modules, top layer first; leave it empty when none are clear yet); coverage `source` to the logic layers; vulture settings per framework (below) |
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout; keep the `gitleaks` hook first |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
+| `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
 
@@ -58,8 +59,8 @@ reports them: add their function names to `ignore_names` in `[tool.vulture]`.
 
 gitleaks is a Go binary, not a Python package, so uv does not install it. The `gitleaks`
 hook in `.pre-commit-config.yaml` pins it (`GITLEAKS_VERSION=8.30.1`), scans the staged
-changes first, and fails with the install
-command when gitleaks is missing or is another version. Install it once per machine:
+changes first, and fails with the install command when gitleaks is missing or is another
+version. Install it once per machine:
 
 ```sh
 mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C ~/.local/bin gitleaks
@@ -67,8 +68,8 @@ mkdir -p ~/.local/bin && curl -sSfL https://github.com/gitleaks/gitleaks/release
 
 (swap `linux_x64` for `darwin_arm64`, `darwin_x64` or `linux_arm64`, and make sure
 `~/.local/bin` is on `PATH`). `verify.yml` downloads the same version, checks it against
-`GITLEAKS_SHA256` (the `pre-commit` step needs it too), and scans the pull request's commits (or the pushed commits on `main`), so a
-commit made with `--no-verify` is still caught. To move to a new version, change
+`GITLEAKS_SHA256` (the `pre-commit` step needs it too), and scans the pull request's commits
+(or the pushed commits on `main`), so a commit made with `--no-verify` is still caught. To move to a new version, change
 `GITLEAKS_VERSION` in `.pre-commit-config.yaml` and `verify.yml` and `GITLEAKS_SHA256` from the
 release's `checksums.txt`, in one commit.
 
@@ -91,6 +92,32 @@ of two ways, and the reason is always written down where the allow is:
   ```
 
 Say why in the commit message too. Never widen an allowlist to land a change.
+
+## Ratchet the thresholds
+
+`scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`:
+`max-complexity-allowed` in `[tool.complexipy]` and `fail_under` in `[tool.coverage.report]`.
+Run `uv run pytest`, then `uv run python scripts/metrics_ratchet.py`. It reads two values: the
+highest function complexity in complexipy's JSON report, and the total in `coverage json`
+(from the `.coverage` file pytest just wrote, rounded down to a whole percent).
+
+- It only tightens: the complexity limit only goes down and `fail_under` only goes up. A value
+  equal to the measured one, or already stricter, stays byte-for-byte as it is.
+- It prints `pyproject.toml: key old -> new` per change, or "nothing changed".
+- When a measurement is missing or unparseable (complexipy not installed, no `.coverage`
+  data), it exits 2 with a message naming that measurement and leaves `pyproject.toml`
+  unchanged. A key missing from `pyproject.toml` is skipped with a warning.
+- It is manual. Run it after a change that improved a metric, or in the audit (`SKILL.md`),
+  and commit its change on its own. It is not a hook and not in `verify.yml`, so CI never
+  rewrites a threshold.
+- It ignores targets recorded in comments, and leaves Ruff's limits (`max-complexity`,
+  `PLR091x`) to the audit. It needs Python 3.11+ (`tomllib`).
+- The complexity limit has no lower bound. When every function measures 0 (no branching, as
+  in a young codebase), the limit becomes 0 and the next function with an `if` fails the
+  gate. If that is stricter than the repo wants, do not commit that change; run the ratchet
+  again once the code has real logic.
+- It reads both values even when the code breaks the current thresholds (complexipy exits 1,
+  coverage is under `fail_under`); that case is a regression, and the value stays as it is.
 
 ## Framework notes
 

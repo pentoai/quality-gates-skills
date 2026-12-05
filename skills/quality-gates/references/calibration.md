@@ -137,6 +137,13 @@ the reported files only (the script prints a note). It reads one coverage total,
 `vitest.config.ts` with several threshold globs or `perFile`: edit those by hand. A missing key
 is skipped with a warning on stderr.
 
+In a Python repo, `uv run pytest` then `uv run python scripts/metrics_ratchet.py` does the
+same for `pyproject.toml`: it lowers `max-complexity-allowed` in `[tool.complexipy]` to the
+highest complexity complexipy reports and raises `fail_under` to the `coverage json` total
+(rounded down), and never the other way. It is run by hand, not in `verify.yml`, and exits 2
+without writing when either measurement is missing. Details in `python.md`, "Ratchet the
+thresholds".
+
 To find out what can be tightened now (limits lowered, coverage floors raised), run the audit
 in `SKILL.md` ("Audit an existing setup"): it measures every gate with the commands in §2 and
 proposes only tighter thresholds.
