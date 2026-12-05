@@ -109,6 +109,27 @@ place with a reason, as in `references/calibration.md` §3 (for example
 `// biome-ignore lint/suspicious/noExplicitAny: legacy payload, typed in #123`). Do not turn
 the rules off.
 
+## Focused and skipped tests
+
+`biome.json` makes `noFocusedTests` and `noSkippedTests` errors. The first refuses `.only`
+(`it.only`, `describe.only`, `test.only`): a focused test left in a commit makes the runner
+skip the rest of the suite, so CI goes green while testing one file. The second refuses every
+disabled test (`.skip`, `.fixme`, `xit`, `xdescribe`, `xtest`). An agent that cannot make a
+test pass is tempted to skip it, and the suite then silently stops testing that behaviour.
+The fix is to make the test pass or delete it, never to skip it.
+
+TypeScript refuses every skip, while the Python template allows a skip that carries a
+`reason=`. The asymmetry is on purpose: `it.skip` takes no reason the runner keeps or reports,
+and Biome's rule has no option to require one, so a TypeScript skip is always unexplained.
+pytest's `skip`, `skipif` and `xfail` markers take a `reason` that pytest prints with every
+run, so a Python skip can say why in the place where it is read. A test that cannot run in
+some environment uses Vitest's `it.skipIf(condition)` or `it.runIf(condition)` with a real
+runtime condition (`process.platform === "win32"`); Biome does not flag those, and
+`skipIf(true)` is a skip like any other.
+
+Biome's fix for both rules is unsafe, so `pnpm lint:fix` and lint-staged leave them for a
+person to resolve. On an existing codebase, follow `references/calibration.md` §3.
+
 ## Package manager
 
 | | pnpm | npm | yarn (berry) | bun |
