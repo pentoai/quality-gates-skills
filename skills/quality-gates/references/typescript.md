@@ -101,6 +101,43 @@ of two ways, and the reason is always written down where the allow is:
 
 Say why in the commit message too. Never widen an allowlist to land a change.
 
+## Dependency audit (CI only)
+
+`verify.yml` runs `pnpm audit --prod --audit-level=high` after the build. It checks the
+production dependencies in `pnpm-lock.yaml`: `dependencies` and `optionalDependencies`,
+direct and transitive. `devDependencies` are left out, because they do not ship. A high or
+critical advisory fails the step. It is never in a hook: it needs the network, and a new
+advisory can fail it with no code change, so a hook would refuse commits that did not cause the
+failure.
+
+When the advisory service (the npm registry's bulk advisory endpoint) cannot be reached,
+pnpm retries and then fails the step. It does not warn and pass, so the template does not pass
+`--ignore-registry-errors`. A red audit step that says `fetch failed` or names an HTTP error
+from `/-/npm/v1/security/advisories/bulk` is an outage, not a finding: rerun the job (GitHub →
+the run → Re-run jobs → Re-run failed jobs, or `gh run rerun <run-id> --failed`) once the
+registry is back. Locally, `pnpm audit --prod --audit-level=high` reproduces the step.
+
+Fix a finding by upgrading the dependency to the patched version the report prints
+(`pnpm update <pkg>`; for a transitive one, upgrade the direct dependency that pulls it in, or
+add an `overrides` entry in `pnpm-workspace.yaml`). Only when no patched version exists, or the
+vulnerable code is unreachable, allow-list the advisory in `pnpm-workspace.yaml` with the
+reason in a comment directly above the entry:
+
+```yaml
+audit:
+  ignore:
+    # GHSA-xxxx-xxxx-xxxx (pkg <= 1.2.3): no patched release yet; we never pass untrusted
+    # input to pkg.parse. Revisit when 1.2.4 ships. Allowed by <name>, 2026-12-05.
+    - GHSA-xxxx-xxxx-xxxx
+```
+
+pnpm 11 matches advisories by GHSA ID (the "More info" link in the report). `audit.ignore`
+needs pnpm 11.16 or later; before that the key was `auditConfig.ignoreGhsas`, which still works
+but is deprecated and goes away in the next major. pnpm 10 and earlier used
+`auditConfig.ignoreCves` with CVE IDs, in `pnpm-workspace.yaml` or under `"pnpm"` in
+`package.json`; pnpm 11 no longer reads it, so move each entry to `audit.ignore` with its GHSA
+ID. With npm, yarn or bun, see "Package manager" below.
+
 ## Existing violations of the anti-slop rules
 
 `biome.json` makes `noExplicitAny`, `noNonNullAssertion` and `noEmptyBlockStatements` errors.
@@ -139,9 +176,12 @@ person to resolve. On an existing codebase, follow `references/calibration.md` �
 | Run a bin | `pnpm exec x` | `npx x` | `yarn x` | `bunx x` |
 | CI install | `pnpm install --frozen-lockfile` | `npm ci` | `yarn install --immutable` | `bun install --frozen-lockfile` |
 | `setup-node` cache | `pnpm` | `npm` | `yarn` | none (use `oven-sh/setup-bun`) |
+| Dependency audit | `pnpm audit --prod --audit-level=high` | `npm audit --omit=dev --audit-level=high` | `yarn npm audit --environment production --severity high --recursive` | `bun audit --prod --audit-level=high` |
+| Allow-list an advisory | `audit.ignore` in `pnpm-workspace.yaml` | none built in: upgrade through `overrides` | `npmAuditIgnoreAdvisories` in `.yarnrc.yml` | `--ignore <CVE>` in the step |
 
 Rewrite every `pnpm` in `package.json` scripts, `.husky/*` and `verify.yml`. For npm, yarn
-and bun, drop the `pnpm/action-setup` step from `verify.yml`.
+and bun, drop the `pnpm/action-setup` step from `verify.yml`. Whatever the manager, write the
+reason for each allow-listed advisory in a comment next to it.
 
 pnpm 10 and later skip dependency build scripts by default. Biome ships its binary as an
 optional dependency, so it needs no build script, but if `pnpm install` warns about ignored
@@ -232,6 +272,6 @@ add a separate CI job that runs `pnpm exec playwright install --with-deps chromi
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install Node from `.nvmrc`,
-frozen install, `verify`, `build`, and on pull requests `jscpd . --baseline-from-ref origin/main
+frozen install, `verify`, `build`, `pnpm audit --prod --audit-level=high`, and on pull requests `jscpd . --baseline-from-ref origin/main
 --fail-on-new-clones`. GitLab CI and others express the same steps; set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.

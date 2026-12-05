@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -28,6 +28,7 @@ secret, never lands.
 | Dead code | knip (files, exports) | vulture (60% confidence) | 0 findings |
 | Dependencies | knip | deptry | 0 findings |
 | Secrets | gitleaks on staged changes (husky); CI scans the PR's commits | gitleaks on staged changes (pre-commit); CI scans the PR's commits | 0 findings |
+| Dependency audit | `pnpm audit --prod --audit-level=high` (CI only) | pip-audit 2.10.1 via `uvx` on `uv export --no-default-groups` (CI only) | TS 0 high or critical, Python 0 known advisories |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
 | CI | `.github/workflows/verify.yml` | `.github/workflows/verify.yml` | every PR and push to `main` |
 | Everything, one command | `pnpm verify` | `uv run pre-commit run --all-files` | must exit 0 |
@@ -99,6 +100,8 @@ All must be shown, not assumed:
 6. gitleaks bites: `gitleaks version` prints the pinned version, a staged file with a fake AWS
    access key is refused, and `gitleaks git --redact` over the history finds nothing (a leak
    it finds is a live secret: tell the user to rotate it; see `references/calibration.md`).
+7. The dependency audit passes locally: `pnpm audit --prod --audit-level=high`, or the two
+   commands of the `Dependency audit` step in the Python `verify.yml`. It is not in any hook.
 
 ### 6. Report
 
@@ -109,6 +112,8 @@ Tell the user, in short:
 - Every suppression added and why.
 - That everyone who commits needs the pinned gitleaks binary (the hook prints the install
   command when it is missing), and any secret found in the history, which must be rotated.
+- Every advisory the dependency audit found, and for each the upgrade made or, when no fix
+  exists, the allow-list entry and its reason.
 - That `verify` must be made a required status check on the default branch by a repo admin
   (GitHub → Settings → Rules), which the workflow cannot do itself.
 
@@ -190,7 +195,8 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 - husky runs gitleaks, so drop the `gitleaks` hook from `.pre-commit-config.yaml` too.
 - One `verify.yml` with two jobs, `typescript` and `python`, each taken from its template.
   Keep the jscpd new-clones step, and the gitleaks install and commit-scan steps, in one job
-  only (the `python` job needs no gitleaks once its hook is dropped).
+  only (the `python` job needs no gitleaks once its hook is dropped). Keep the dependency
+  audit step in both jobs: each audits its own lockfile.
 - A Python project in a subdirectory needs the hook entries adjusted: see
   `references/python.md`.
 

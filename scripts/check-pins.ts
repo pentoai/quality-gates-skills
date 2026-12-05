@@ -5,9 +5,11 @@
  * 1 when a row is outdated or unknown.
  *
  * Covers npm devDependencies in `package-fragment.json`, jscpd, the cccc version, the
- * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml) and GitHub Actions pinned
- * by SHA. A gitleaks pin that is not an exact version (a tag such as `latest` or `v8`) is
- * `unparsed`. Python package pins (ruff, mypy, pre-commit revs) are out of scope. For cccc
+ * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml), pip-audit
+ * (`pip-audit==x.y.z` in the Python verify.yml, looked up on PyPI) and GitHub Actions pinned
+ * by SHA. A gitleaks or pip-audit pin that is not an exact version (a tag such as `latest` or
+ * `v8`, or no version) is `unparsed`. Other Python package pins (ruff, mypy, pre-commit revs)
+ * are out of scope. For cccc
  * and gitleaks it compares versions only; it does not check the checksum.
  * Set GITHUB_TOKEN to look up actions, cccc and gitleaks without hitting the anonymous rate
  * limit.
@@ -15,7 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-export type Kind = "npm" | "action" | "cccc" | "gitleaks";
+export type Kind = "npm" | "pypi" | "action" | "cccc" | "gitleaks";
 
 export type Pin = {
 	name: string;
@@ -91,6 +93,13 @@ function parseGitleaks(file: string, line: number, text: string): Parsed {
 	};
 }
 
+/** `pip-audit==x.y.z` (`uvx --from`); `pip-audit@latest` or a bare `uvx pip-audit` is unparsed. */
+function parsePipAudit(file: string, line: number, text: string): Parsed {
+	const match = /\bpip-audit==(\d+\.\d+\.\d+)(?![\w.])/.exec(text);
+	if (!match?.[1]) return { file, line, text };
+	return { file, line, name: "pip-audit", kind: "pypi", version: match[1] };
+}
+
 function parseDevDependency(file: string, line: number, text: string): Parsed {
 	const match = /^\s*"([^"]+)":\s*"([^"]*)"/.exec(text);
 	if (!match?.[1] || !semver.test(match[2] ?? "")) return { file, line, text };
@@ -111,6 +120,8 @@ export function parsePins(
 		else if (/jscpd@/.test(text)) parsed = parseJscpd(file, line, text);
 		else if (/\bGITLEAKS_VERSION\b/.test(text))
 			parsed = parseGitleaks(file, line, text);
+		else if (/\bpip-audit[=@]|\buvx\b.*\bpip-audit\b/.test(text))
+			parsed = parsePipAudit(file, line, text);
 		else if (basename(file) === "cccc-install.ts")
 			parsed = parseCccc(file, line, text);
 		else if (basename(file) === "package-fragment.json") {
@@ -173,6 +184,11 @@ export async function latestVersion(pin: Pin, env: Env): Promise<string> {
 	if (pin.kind === "npm") {
 		const url = `https://registry.npmjs.org/${pin.name.replace("/", "%2F")}/latest`;
 		return field(await getJson(env, url, false), "version");
+	}
+	if (pin.kind === "pypi") {
+		const url = `https://pypi.org/pypi/${pin.name}/json`;
+		const body = await getJson(env, url, false);
+		return field((body as { info?: unknown } | null)?.info, "version");
 	}
 	if (pin.kind === "action" && !env.token)
 		throw new RateLimitError(rateLimited);

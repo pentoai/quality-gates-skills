@@ -18,6 +18,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Import boundaries | `uv run lint-imports` (import-linter, `[tool.importlinter]`) | an import cycle, or an import from a layer above (layers listed in `layers`; empty by default, so only cycles fail) |
 | Dead code | `uv run vulture` | an unused function, class, variable or import |
 | Dependencies | `uv run deptry .` | an unused, missing or transitive dependency |
+| Dependency audit | pip-audit through `uvx` in `verify.yml` (CI only) | a locked production dependency (`[project] dependencies`; not dependency groups or extras) has a known advisory, or the advisory service is unreachable |
 
 When a gate fails, fix the code, not the gate. The fix and the forbidden shortcut for each gate
 are in "Fixing a failing gate" in `references/calibration.md` of the quality-gates skill:
@@ -45,6 +46,12 @@ tell the user to rotate it; it was on disk and may be in a commit already. A fal
 fake test value) is allowed only with a `# gitleaks:allow <why>` comment on that line or an
 `[[allowlists]]` entry in `.gitleaks.toml` whose `description` says why, never to land a real
 secret. When the hook says gitleaks is missing, run the install command it prints.
+
+Dependency audit: when it lists an advisory, upgrade the dependency to the fixed version it
+names (for a transitive one, upgrade what pulls it in). Allow-list an advisory only when no
+fixed version exists, never to land a change: add `--ignore-vuln <ID>` to the pip-audit line in
+`verify.yml` and write the ID and the reason in the comment above the step. When the step fails
+because the advisory service is unreachable, it is an outage, not a finding: rerun the job.
 
 After a change that improved a metric, run `uv run pytest`, then
 `uv run python scripts/metrics_ratchet.py`. It reads the highest complexipy complexity and the

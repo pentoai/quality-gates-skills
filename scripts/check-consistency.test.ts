@@ -183,3 +183,21 @@ test("fails when verify.yml downloads gitleaks without a checksum", () => {
 		/verify\.yml: gitleaks download has no GITLEAKS_SHA256/,
 	);
 });
+
+test("fails naming Dependency audit when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| Dependency audit \| `pnpm audit` .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Dependency audit" has no row/);
+});
+
+test("fails when a doc names another pip-audit version than verify.yml", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/references/python.md": (text) =>
+			text.replace(/pip-audit==\d+\.\d+\.\d+/, "pip-audit==2.0.0"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /python\.md: pip-audit 2\.0\.0 differs/);
+});

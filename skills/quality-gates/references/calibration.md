@@ -34,6 +34,7 @@ TypeScript:
 | dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
 | tsc strict flags | `pnpm typecheck` after each added flag | error count per flag |
 | gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
+| pnpm audit | `pnpm audit --prod --audit-level=high` | each advisory's package, GHSA link and patched versions |
 
 Python:
 
@@ -49,6 +50,7 @@ Python:
 | import-linter | `uv run lint-imports` | the "broken" count and each contract name |
 | mypy strict | `uv run mypy` with `strict = true`, then without | the error count in the last line |
 | gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
+| pip-audit | `uv export --frozen --no-default-groups --no-emit-project --format requirements-txt -o /tmp/req.txt && uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip -r /tmp/req.txt` | each advisory's ID and fix version |
 
 ## 3. Choose thresholds
 
@@ -105,6 +107,13 @@ Python:
   `.gitleaksignore` under a `#` comment saying when it was rotated, so a later full scan is
   clean. For a false positive in new code, see "Secrets (gitleaks)" in the language's
   reference.
+- **Dependency audit:** the default is 0 high or critical advisories (pnpm) or 0 known
+  advisories (pip-audit), and there is no threshold. Upgrade each vulnerable dependency to its
+  fixed version now; it is usually a lockfile change. Allow-list an advisory only when no fix
+  exists or the vulnerable code is unreachable, with the reason, the date and who allowed it
+  written next to the entry (`audit.ignore` in `pnpm-workspace.yaml`, or
+  `--ignore-vuln` with a comment in `verify.yml`; see "Dependency audit" in the language's
+  reference). Remove the entry once a fix ships.
 - **Focused and skipped tests:** the default is 0 findings, and there is no threshold. Remove
   every `.only` now. For each existing skip, run the test: if it passes, unskip it; if it
   fails, list it for the user, who decides between fixing it now and deleting it. In Python a
@@ -182,6 +191,7 @@ with the reason (§3 and §4 above).
 | Import boundaries | A cycle, or an import from a layer above | Move the shared code into a lower module; make the import point down | Adding a rule exception, an `ignore_imports` entry or emptying `LAYERS` / `layers` |
 | Dead code and dependencies | knip, vulture or deptry reports an unused or missing item | Delete the dead code; add or remove the dependency | Adding it to `ignore` lists or lowering vulture's confidence to hide it |
 | Secrets | gitleaks prints `leaks found: N` with the `RuleID`, `File` and `Line` of each finding (for example `RuleID: aws-access-token`) | Remove the secret from the change and read it from the environment or a secret manager; rotate it, because it was on disk and may already be in a commit or a log; in tests use an obviously fake value built at runtime | Allow-listing a real secret (`.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment), `--no-verify`, or only removing the line while leaving the secret live |
+| Dependency audit | `pnpm audit` prints `N vulnerabilities found` with each package, its patched versions and its GHSA link; pip-audit prints a table of name, version, advisory ID and fix versions | Upgrade the dependency to a fixed version (for a transitive one, upgrade what pulls it in or add an override). Only when no fix exists, allow-list the advisory with its reason next to the entry (`audit.ignore` in `pnpm-workspace.yaml`, or `--ignore-vuln` with a comment in `verify.yml`). When the advisory service is unreachable, rerun the job | Allow-listing an advisory that has a fix, an entry without a reason, `--ignore-registry-errors`, `continue-on-error`, lowering `--audit-level`, or moving the dependency to `devDependencies` / a dependency group to hide it |
 | Git hooks | A hook rejects the commit | Read the failing gate's output and fix that gate | `git commit --no-verify` or editing the hook |
 | CI | `verify.yml` fails on a pull request | Reproduce it locally with `pnpm verify` or `uv run pre-commit run --all-files` and fix the cause | Skipping the step, `continue-on-error` or retrying until it passes |
 | One command for everything | `pnpm verify` or `pre-commit run --all-files` fails | Fix the first failing gate in the output, then rerun | Dropping a step from the command |
