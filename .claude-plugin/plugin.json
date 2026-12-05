@@ -1,6 +1,6 @@
 {
 	"name": "quality-gates",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Pre-commit hooks and CI quality gates for TypeScript and Python repos: format, lint, types, tests with coverage floors, complexity, duplication and dead code, set up and calibrated by your coding agent.",
 	"author": {
 		"name": "Pento",

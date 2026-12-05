@@ -3,6 +3,14 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.5.0] - 2026-12-05
+
+- Python template: `scripts/metrics_ratchet.py` lowers `max-complexity-allowed` in
+  `[tool.complexipy]` to the highest complexity complexipy measures and raises coverage
+  `fail_under` to the measured total (rounded down), and never loosens either. It is run by
+  hand (`uv run python scripts/metrics_ratchet.py` after `uv run pytest`), not in
+  `verify.yml`, and exits 2 without writing when a measurement is missing.
+
 ## [0.4.0] - 2026-12-01
 
 - Python template: Ruff now also selects `E722`, `BLE001`, `ERA001` and `S101` (`assert` is
