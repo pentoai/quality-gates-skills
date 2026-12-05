@@ -129,3 +129,46 @@ test("fails naming the gate and column when a remediation cell is empty", () => 
 		/gate "Types" has an empty "Forbidden shortcut" cell/,
 	);
 });
+
+test("fails naming Secrets when the gitleaks remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) => text.replace(/^\| Secrets \| gitleaks .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Secrets" has no row/);
+});
+
+const tsVerify =
+	"skills/quality-gates/templates/typescript/github/workflows/verify.yml";
+
+test("fails when the gitleaks pins differ", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/python/.pre-commit-config.yaml": (text) =>
+			text.replace(/GITLEAKS_VERSION=\d+\.\d+\.\d+/, "GITLEAKS_VERSION=8.0.0"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gitleaks pins differ: .*8\.0\.0/);
+});
+
+test("fails when a gitleaks pin is a tag instead of an exact version", () => {
+	const result = runCheck(validFiles, {
+		[tsVerify]: (text) =>
+			text.replace(
+				/GITLEAKS_VERSION: \d+\.\d+\.\d+/,
+				"GITLEAKS_VERSION: latest",
+			),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /verify\.yml: no exact GITLEAKS_VERSION pin/);
+});
+
+test("fails when verify.yml downloads gitleaks without a checksum", () => {
+	const result = runCheck(validFiles, {
+		[tsVerify]: (text) => text.replace(/^ *GITLEAKS_SHA256: .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/verify\.yml: gitleaks download has no GITLEAKS_SHA256/,
+	);
+});

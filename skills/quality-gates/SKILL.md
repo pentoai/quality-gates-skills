@@ -1,12 +1,13 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
 
 One recipe per language: the same gates run on each commit (git hooks) and in CI, so a change
-that breaks formatting, types, tests, complexity, duplication or dead-code rules never lands.
+that breaks formatting, types, tests, complexity, duplication or dead-code rules, or adds a
+secret, never lands.
 
 | Gate | TypeScript | Python | Default |
 | --- | --- | --- | --- |
@@ -24,6 +25,7 @@ that breaks formatting, types, tests, complexity, duplication or dead-code rules
 | Import boundaries | dependency-cruiser | import-linter | 0 cycles, 0 layer violations (layers set per repo) |
 | Dead code | knip (files, exports) | vulture (60% confidence) | 0 findings |
 | Dependencies | knip | deptry | 0 findings |
+| Secrets | gitleaks on staged changes (husky); CI scans the PR's commits | gitleaks on staged changes (pre-commit); CI scans the PR's commits | 0 findings |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
 | CI | `.github/workflows/verify.yml` | `.github/workflows/verify.yml` | every PR and push to `main` |
 | Everything, one command | `pnpm verify` | `uv run pre-commit run --all-files` | must exit 0 |
@@ -50,8 +52,8 @@ Find out, before changing anything:
 - Python: uv or not (`uv.lock`), src layout or flat, the import package name, Python version,
   framework (FastAPI, Django, Flask) and how it finds handlers.
 - What already exists: ESLint, Prettier, Biome, Jest, Vitest, husky, lefthook, lint-staged;
-  Black, isort, flake8, pylint, mypy, pyright, pre-commit; `.github/workflows/*`; tsconfig
-  strictness.
+  Black, isort, flake8, pylint, mypy, pyright, pre-commit; gitleaks, detect-secrets or
+  trufflehog (and a `.gitleaks.toml`); `.github/workflows/*`; tsconfig strictness.
 - Generated or vendored folders every tool must skip (`_generated`, `generated`, `dist`,
   `.next`, `migrations`, `public/vendor`).
 - Whether the repo has agent instructions (`AGENTS.md`, `CLAUDE.md`).
@@ -92,6 +94,9 @@ All must be shown, not assumed:
    (`.agents/`, `.claude/`, `skills-lock.json`), every tool's ignore list covers it (the
    templates already do).
 5. `verify.yml` is valid YAML and names the repo's default branch.
+6. gitleaks bites: `gitleaks version` prints the pinned version, a staged file with a fake AWS
+   access key is refused, and `gitleaks git --redact` over the history finds nothing (a leak
+   it finds is a live secret: tell the user to rotate it; see `references/calibration.md`).
 
 ### 6. Report
 
@@ -100,6 +105,8 @@ Tell the user, in short:
 - What was added and which existing tools were kept, migrated or removed.
 - Every threshold that differs from the defaults above, its measured value and its target.
 - Every suppression added and why.
+- That everyone who commits needs the pinned gitleaks binary (the hook prints the install
+  command when it is missing), and any secret found in the history, which must be rotated.
 - That `verify` must be made a required status check on the default branch by a repo admin
   (GitHub → Settings → Rules), which the workflow cannot do itself.
 
@@ -171,8 +178,10 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 - Keep one `.jscpd.json` at the root with both formats (`"format": ["typescript", "tsx",
   "javascript", "jsx", "python"]`), run it from `pnpm metrics:jscpd`, and drop the `jscpd`
   hook from `.pre-commit-config.yaml`.
+- husky runs gitleaks, so drop the `gitleaks` hook from `.pre-commit-config.yaml` too.
 - One `verify.yml` with two jobs, `typescript` and `python`, each taken from its template.
-  Keep the jscpd new-clones step in one job only.
+  Keep the jscpd new-clones step, and the gitleaks install and commit-scan steps, in one job
+  only (the `python` job needs no gitleaks once its hook is dropped).
 - A Python project in a subdirectory needs the hook entries adjusted: see
   `references/python.md`.
 

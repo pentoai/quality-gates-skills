@@ -2,12 +2,36 @@
  * Tests for the pin report. `fetch` is stubbed, so nothing touches the network.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { after, describe, test } from "node:test";
-import { type Env, exitCode, parsePins, run } from "./check-pins.ts";
+import {
+	type Env,
+	exitCode,
+	isPin,
+	type Pin,
+	parsePins,
+	run,
+} from "./check-pins.ts";
 
+const templates = resolve(
+	import.meta.dirname,
+	"../skills/quality-gates/templates",
+);
+const gitleaksFiles = [
+	"python/.pre-commit-config.yaml",
+	"python/github/workflows/verify.yml",
+	"typescript/github/workflows/verify.yml",
+	"typescript/husky/pre-commit",
+];
 const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 const root = mkdtempSync(join(tmpdir(), "pins-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -192,5 +216,67 @@ describe("check-pins", () => {
 			1,
 		);
 		assert.equal(exitCode([], true), 0);
+	});
+
+	test("gitleaks pins are read from the hook and verify.yml and compared", async () => {
+		const dir = project({
+			"p/husky/pre-commit":
+				'GITLEAKS_VERSION=8.30.1\nif [ "$found" != "$GITLEAKS_VERSION" ]; then\n',
+			"p/github/workflows/verify.yml":
+				"        env:\n          GITLEAKS_VERSION: 8.29.0\n          url: v$GITLEAKS_VERSION\n",
+		});
+		const env = { fetch: stub({ "gitleaks/gitleaks": "8.30.1" }), token: "t" };
+		const { out } = await report(dir, env);
+		const rows = out.split("\n").filter((l) => l.startsWith("gitleaks"));
+		assert.equal(rows.length, 2, out);
+		assert.match(out, /pre-commit:1\s+8\.30\.1\s+8\.30\.1\s+ok/);
+		assert.match(out, /verify\.yml:2\s+8\.29\.0\s+8\.30\.1\s+outdated/);
+	});
+
+	test("a gitleaks pin replaced by a tag or floating version is unparsed", () => {
+		for (const file of gitleaksFiles) {
+			const content = readFileSync(join(templates, file), "utf8");
+			for (const floating of ["latest", "v8", "8", "8.x", "v8.30.1", ""]) {
+				const changed = content.replace(
+					/(GITLEAKS_VERSION(?:=|: ))8\.30\.1/,
+					`$1${floating}`,
+				);
+				assert.notEqual(changed, content, file);
+				const found = parsePins(file, changed);
+				assert.ok(
+					found.some(
+						(item) => !isPin(item) && /GITLEAKS_VERSION/.test(item.text),
+					),
+					`${file} with "${floating}" should be unparsed`,
+				);
+				assert.ok(
+					!found.some((item) => isPin(item) && item.kind === "gitleaks"),
+					`${file} with "${floating}" still reads as a gitleaks pin`,
+				);
+			}
+		}
+	});
+
+	test("the real templates pin gitleaks to one exact version and parse cleanly", () => {
+		const walk = (dir: string): string[] =>
+			readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+				entry.isDirectory()
+					? walk(join(dir, entry.name))
+					: [join(dir, entry.name)],
+			);
+		const found = walk(templates).flatMap((file) =>
+			parsePins(relative(templates, file), readFileSync(file, "utf8")),
+		);
+		assert.deepEqual(
+			found.filter((item) => !isPin(item)),
+			[],
+			"no template pin is unparsed",
+		);
+		const gitleaks = found.filter(
+			(item): item is Pin => isPin(item) && item.kind === "gitleaks",
+		);
+		assert.deepEqual(gitleaks.map((pin) => pin.file).sort(), gitleaksFiles);
+		assert.equal(new Set(gitleaks.map((pin) => pin.version)).size, 1);
+		assert.match(gitleaks[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
 	});
 });

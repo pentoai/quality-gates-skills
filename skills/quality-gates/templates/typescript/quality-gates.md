@@ -6,6 +6,7 @@ say a change is done.
 
 | Gate | Command | Fails when |
 | --- | --- | --- |
+| Secrets | gitleaks (pinned in `.husky/pre-commit`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `pnpm lint` (Biome; `pnpm lint:fix` writes fixes) | any Biome error |
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
@@ -29,6 +30,12 @@ are in "Fixing a failing gate" in `references/calibration.md` of the quality-gat
   move the import that points up a layer. Do not add a rule exception to pass.
 - Coverage: add tests for the code you changed, or list a file in `EXTERNAL_SERVICE_DRIVERS`
   in `vitest.config.ts` only when it does nothing but drive an external service.
+
+gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
+tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a
+fake test value) is allowed only with a `// gitleaks:allow <why>` comment on that line or an
+`[[allowlists]]` entry in `.gitleaks.toml` whose `description` says why, never to land a real
+secret. When the hook says gitleaks is missing, run the install command it prints.
 
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.

@@ -3,7 +3,8 @@
  * 1. every template file is in the "Copy the templates" table of its reference, and every row
  *    names an existing file;
  * 2. the thresholds in the templates equal the Default column in SKILL.md and README.md;
- * 3. the jscpd and cccc versions agree wherever they are pinned;
+ * 3. the jscpd, cccc and gitleaks versions agree wherever they are pinned, and each verify.yml
+ *    checks the gitleaks download against a SHA-256;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
  * 5. CHANGELOG.md has a heading for the plugin.json version;
  * 6. calibration.md has a complete remediation row for every gate in the README gate table.
@@ -260,6 +261,38 @@ function checkVersions(): void {
 	}
 }
 
+const gitleaksPinned = [
+	`${templates}/typescript/husky/pre-commit`,
+	`${templates}/typescript/github/workflows/verify.yml`,
+	`${templates}/python/.pre-commit-config.yaml`,
+	`${templates}/python/github/workflows/verify.yml`,
+];
+
+function checkGitleaks(): void {
+	const versions = new Map<string, string>();
+	for (const file of gitleaksPinned) {
+		const text = read(file);
+		const version = text.match(
+			/GITLEAKS_VERSION(?:=|: )(\d+\.\d+\.\d+)\s*$/m,
+		)?.[1];
+		if (!version) {
+			fail(`${file}: no exact GITLEAKS_VERSION pin (x.y.z)`);
+			continue;
+		}
+		versions.set(file, version);
+		if (
+			file.endsWith("verify.yml") &&
+			!/GITLEAKS_SHA256: [0-9a-f]{64}\s*$/m.test(text)
+		)
+			fail(`${file}: gitleaks download has no GITLEAKS_SHA256 checksum`);
+	}
+	const distinct = new Set(versions.values());
+	if (distinct.size > 1) {
+		const list = [...versions].map(([file, v]) => `${file} ${v}`).join(", ");
+		fail(`gitleaks pins differ: ${list}`);
+	}
+}
+
 // 4. Agent folders stay out of every gate.
 
 function checkIgnores(): void {
@@ -385,6 +418,7 @@ checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
 checkVersions();
+checkGitleaks();
 checkIgnores();
 checkChangelog();
 checkRemediation();

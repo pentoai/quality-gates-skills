@@ -7,6 +7,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 
 | Gate | Command | Fails when |
 | --- | --- | --- |
+| Secrets | gitleaks (pinned in `.pre-commit-config.yaml`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `uv run ruff check --fix` and `uv run ruff format` | any Ruff error |
 | Slop patterns | `uv run ruff check` (`E722`, `BLE001`, `ERA001`, `S101`) | a bare or blind `except`, commented-out code, or an `assert` outside `tests/` |
 | Types | `uv run mypy` (strict) | any mypy error |
@@ -32,6 +33,12 @@ are in "Fixing a failing gate" in `references/calibration.md` of the quality-gat
 - deptry: remove the unused dependency, or add the missing one with `uv add`.
 - Coverage: add tests for the code you changed, or list a file in `[tool.coverage.run] omit`
   only when it does nothing but drive an external service.
+
+gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
+tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a
+fake test value) is allowed only with a `# gitleaks:allow <why>` comment on that line or an
+`[[allowlists]]` entry in `.gitleaks.toml` whose `description` says why, never to land a real
+secret. When the hook says gitleaks is missing, run the install command it prints.
 
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.

@@ -3,6 +3,17 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.5.0] - 2026-12-05
+
+- Both templates: a gitleaks 8.30.1 secrets gate. The husky and pre-commit hooks scan the
+  staged changes first and fail with the install command when gitleaks is missing or another
+  version; each `verify.yml` installs the same version checked against a SHA-256 and scans the
+  pull request's commits (or the pushed commits on `main`). The references and
+  `quality-gates.md` say how to allow a false positive (`gitleaks:allow` or a `.gitleaks.toml`
+  allowlist, with the reason written there), and `calibration.md` has a Secrets remediation
+  row. `pnpm pins` and `pnpm consistency` cover the gitleaks pin and checksum, and the
+  fixtures prove a fake AWS access key is refused.
+
 ## [0.4.0] - 2026-12-01
 
 - Python template: Ruff now also selects `E722`, `BLE001`, `ERA001` and `S101` (`assert` is
