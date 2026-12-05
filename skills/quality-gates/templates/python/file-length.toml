@@ -1,0 +1,28 @@
+# File-length gate, read by scripts/check_file_length.py (the `file-length` pre-commit hook).
+# A file with more than `max-lines` lines fails; a file exactly at the limit passes. Split a
+# long file by responsibility; never raise the limit to land a change.
+max-lines = 400
+
+include = ["**/*.py", "**/*.pyi"]
+
+# Excluded by default: test files, generated code (migrations, protobuf stubs, `_generated`),
+# lockfiles, virtualenvs and build output, and installed agent skills.
+exclude = [
+  "tests/**",
+  "**/test_*.py",
+  "**/*_test.py",
+  "**/conftest.py",
+  "**/migrations/**",
+  "**/_generated/**",
+  "**/generated/**",
+  "**/*_pb2.py",
+  "**/*_pb2.pyi",
+  "**/*_pb2_grpc.py",
+  "**/uv.lock",
+  "**/poetry.lock",
+  "**/.venv/**",
+  "**/build/**",
+  "**/dist/**",
+  ".agents/**",
+  ".claude/**",
+]

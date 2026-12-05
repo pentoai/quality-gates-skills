@@ -71,6 +71,15 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Nothing else limits the size of a file, so agents keep appending to the one they have
+      # open. Limit, include and exclude globs are in file-length.toml.
+      - id: file-length
+        name: file length (lines per source file)
+        entry: uv run python scripts/check_file_length.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: vulture
         name: vulture (dead code)
         entry: uv run vulture

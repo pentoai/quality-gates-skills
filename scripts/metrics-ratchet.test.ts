@@ -1,6 +1,7 @@
 /**
- * Tests for the shipped metrics-ratchet script. It runs as a child process in a temp project
- * holding the three configs, a coverage summary, and fake `fta` and `cccc` binaries.
+ * Tests for the shipped metrics-ratchet script. It runs as a child process in a temp git
+ * project holding the four configs, a coverage summary, fake `fta` and `cccc` binaries, and the
+ * real `file-length.ts` measuring one source file.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -31,12 +32,15 @@ type Measured = {
 	fta?: number;
 	cognitive?: number;
 	cyclomatic?: number;
+	longestFile?: number;
 	lines?: number;
 	functions?: number;
 };
 
 const FTA = '{\n\t"score_cap": 60\n}\n';
 const CCCC = "max-cognitive = 40  # target 20\nmax-cyclomatic = 30\n";
+const FILE_LENGTH =
+	'{\n\t"maxLines": 400,\n\t"include": ["src/**"],\n\t"exclude": []\n}\n';
 const VITEST = `export default {
 	test: {
 		coverage: {
@@ -50,6 +54,7 @@ const VITEST = `export default {
 const configs: Record<string, string> = {
 	"fta.json": FTA,
 	"cccc.toml": CCCC,
+	"file-length.json": FILE_LENGTH,
 	"vitest.config.ts": VITEST,
 };
 const files = Object.keys(configs);
@@ -71,10 +76,17 @@ function project(
 	mkdirSync(join(root, "scripts"));
 	mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
 	mkdirSync(join(root, "coverage"));
-	copyFileSync(
-		join(templateDir, "scripts/metrics-ratchet.ts"),
-		join(root, "scripts/metrics-ratchet.ts"),
-	);
+	for (const script of ["metrics-ratchet.ts", "file-length.ts"]) {
+		copyFileSync(
+			join(templateDir, "scripts", script),
+			join(root, "scripts", script),
+		);
+	}
+	spawnSync("git", ["init", "-q"], { cwd: root });
+	mkdirSync(join(root, "src"));
+	const { longestFile = 400 } = measured;
+	writeFileSync(join(root, "src/long.ts"), "x;\n".repeat(longestFile));
+	writeFileSync(join(root, "src/short.ts"), "x;\n");
 	for (const [name, text] of Object.entries({ ...configs, ...overrides })) {
 		writeFileSync(join(root, name), text);
 	}
@@ -147,6 +159,17 @@ describe("tightening", () => {
 		);
 	});
 
+	test("file-length.json: lowers maxLines when the longest file shrinks", () => {
+		const root = project({ longestFile: 312 });
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^file-length\.json: maxLines 400 -> 312$/m);
+		assert.equal(
+			readFileSync(join(root, "file-length.json"), "utf8"),
+			FILE_LENGTH.replace("400", "312"),
+		);
+	});
+
 	test("vitest.config.ts: raises floors, rounding coverage down", () => {
 		const root = project({ lines: 91.9, functions: 87.2 });
 		const result = run(root);
@@ -187,6 +210,15 @@ describe("never loosens", () => {
 
 	test("cccc.toml: a worse maximum leaves it untouched", () => {
 		const root = project({ cognitive: 55, cyclomatic: 44 });
+		const before = snapshot(root);
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(snapshot(root), before);
+		assert.match(result.stdout, /nothing changed/);
+	});
+
+	test("file-length.json: a longer file never raises maxLines", () => {
+		const root = project({ longestFile: 450 });
 		const before = snapshot(root);
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
@@ -242,7 +274,7 @@ describe("missing keys", () => {
 });
 
 describe("failures write nothing", () => {
-	const improved = { fta: 10, cognitive: 5, lines: 99 };
+	const improved = { fta: 10, cognitive: 5, longestFile: 50, lines: 99 };
 
 	function expectFailure(root: string, name: string) {
 		const before = snapshot(root);
@@ -262,6 +294,11 @@ describe("failures write nothing", () => {
 		const root = project(improved);
 		rmSync(join(root, "node_modules/.bin/cccc"));
 		expectFailure(root, "node_modules/.bin/cccc");
+	});
+
+	test("unparseable file-length.json", () => {
+		const root = project(improved, { "file-length.json": "{ nope" });
+		expectFailure(root, "file-length.json");
 	});
 
 	test("unparseable fta.json", () => {

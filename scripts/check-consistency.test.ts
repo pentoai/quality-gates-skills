@@ -201,3 +201,21 @@ test("fails when a doc names another pip-audit version than verify.yml", () => {
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /python\.md: pip-audit 2\.0\.0 differs/);
 });
+
+test("fails naming File length when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| File length \| `file-length: .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "File length" has no row/);
+});
+
+test("fails when a file-length template limit differs from the SKILL.md default", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/python/file-length.toml": (text) =>
+			text.replace(/^max-lines = \d+/m, "max-lines = 900"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /file-length\.toml max-lines: found 900/);
+});

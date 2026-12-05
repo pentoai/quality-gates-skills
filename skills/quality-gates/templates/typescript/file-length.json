@@ -1,0 +1,27 @@
+{
+	"$comment": "File-length gate (scripts/file-length.ts): a file over maxLines fails, one at the limit passes. Excluded by default: test files, generated files and declarations, build output, lockfiles and installed agent skills. Split a long file; never raise maxLines to pass.",
+	"maxLines": 400,
+	"include": ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+	"exclude": [
+		"**/*.test.*",
+		"**/*.spec.*",
+		"**/__tests__/**",
+		"**/*.d.ts",
+		"**/_generated/**",
+		"**/generated/**",
+		"**/*.generated.*",
+		"**/*.gen.*",
+		"**/node_modules/**",
+		"**/dist/**",
+		"**/build/**",
+		"**/.next/**",
+		"**/coverage/**",
+		"**/pnpm-lock.yaml",
+		"**/package-lock.json",
+		"**/yarn.lock",
+		"**/bun.lock",
+		"**/bun.lockb",
+		".agents/**",
+		".claude/**"
+	]
+}

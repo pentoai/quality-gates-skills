@@ -65,7 +65,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Includes `pnpm metrics:deps`: a circular or cross-layer import fails here.
+      # Includes `pnpm metrics:deps` and `pnpm metrics:file-length`: a circular or cross-layer
+      # import, or a file over `maxLines` in file-length.json, fails here.
       - name: pnpm verify
         run: pnpm verify
 

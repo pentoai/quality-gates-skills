@@ -26,6 +26,7 @@ TypeScript:
 | Biome cognitive complexity | `pnpm exec biome lint --only=complexity/noExcessiveCognitiveComplexity --max-diagnostics=none` | the highest score reported |
 | Biome function length | `pnpm exec biome lint --only=complexity/noExcessiveLinesPerFunction --max-diagnostics=none` | the longest function |
 | FTA | `pnpm exec fta . --config-path fta.json --json` | the highest `fta_score` |
+| File length | `node scripts/file-length.ts --json` | `longest` (the line count of the longest checked file) |
 | jscpd | `pnpm exec jscpd .` | the "Total" duplication % |
 | cccc | `node scripts/cccc-check.ts` | `cognitive max`, `cyclomatic max` in the summary line |
 | Coverage | `pnpm exec vitest run --coverage` with `thresholds` removed | lines and functions % per area |
@@ -44,6 +45,7 @@ Python:
 | Cyclomatic complexity and size | `uv run ruff check --select C901,PLR0911,PLR0912,PLR0913,PLR0915 --exit-zero --output-format concise` | the highest value in each `(n > limit)` |
 | jscpd | `uv run pre-commit run jscpd --all-files` | the "Total" duplication % |
 | Coverage | `uv run pytest --cov-fail-under=0` | total and per-file % |
+| File length | `uv run python scripts/check_file_length.py --json` | the first entry's `lines` (files are sorted longest first) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` | each `file:line` it lists |
 | vulture | `uv run vulture` | each finding |
 | deptry | `uv run deptry .` | each finding |
@@ -74,6 +76,15 @@ Python:
   `max-complexity-allowed = 30  # target 15` in `[tool.complexipy]`. JSON configs cannot
   hold comments: record the target in the quality-gates section of the repo's agent
   instructions instead.
+- **File length:** the target is the template's limit (400 lines). When a handful of files
+  exceed it, split them now if tests cover them. Otherwise set the limit to the longest
+  checked file's line count rounded up to the next 10, and record the target: in a comment
+  next to `max-lines` in `file-length.toml` (`max-lines = 1210  # target 400; lower as
+  billing.py is split`), or for `file-length.json`, which holds no comments, in the
+  quality-gates section of the agent instructions. A file at the limit passes, so the
+  rounded value is green on day one. Do not exclude a long source file to pass; the
+  exclusions are for code nobody edits by hand (tests, generated files, lockfiles). If the
+  repo keeps tests or generated code elsewhere, add that pattern to `exclude` and say so.
 - **Coverage:** set each floor a few points under the measured value, so the next commit
   cannot lower it. Gate only the logic layers (domain, utils, data access): `coverage.include`
   and `thresholds` in Vitest, `[tool.coverage.run] source` in Python. A codebase with no tests
@@ -154,14 +165,16 @@ targets: a threshold recorded as "target 40" in a comment stays a comment. Limit
 leaves out files under `exclude_under`, which `score_cap` still covers, so the new cap comes from
 the reported files only (the script prints a note). It reads one coverage total, so it refuses a
 `vitest.config.ts` with several threshold globs or `perFile`: edit those by hand. A missing key
-is skipped with a warning on stderr.
+is skipped with a warning on stderr. It also lowers `maxLines` in `file-length.json` to the
+longest file `scripts/file-length.ts` checks, so a split file tightens the limit.
 
 In a Python repo, `uv run pytest` then `uv run python scripts/metrics_ratchet.py` does the
 same for `pyproject.toml`: it lowers `max-complexity-allowed` in `[tool.complexipy]` to the
 highest complexity complexipy reports and raises `fail_under` to the `coverage json` total
-(rounded down), and never the other way. It is run by hand, not in `verify.yml`, and exits 2
-without writing when either measurement is missing. Details in `python.md`, "Ratchet the
-thresholds".
+(rounded down), and lowers `max-lines` in `file-length.toml` to the longest file
+`scripts/check_file_length.py` checks, and never the other way. It is run by hand, not in
+`verify.yml`, and exits 2 without writing when a measurement is missing. Details in
+`python.md`, "Ratchet the thresholds".
 
 To find out what can be tightened now (limits lowered, coverage floors raised), run the audit
 in `SKILL.md` ("Audit an existing setup"): it measures every gate with the commands in §2 and
@@ -187,6 +200,7 @@ with the reason (§3 and §4 above).
 | Focused tests | Biome `lint/suspicious/noFocusedTests`: `Don't focus the test.` on an `it.only`, `describe.only` or `test.only`, so the rest of the suite stopped running | Remove `.only` and run the whole suite; fix what the other tests now report | A `biome-ignore` comment, turning the rule off, or moving the other tests out of the suite |
 | Skipped tests | Biome `lint/suspicious/noSkippedTests`: `Don't disable tests.` on an `it.skip`, `describe.skip` or `xit`; or `check_test_skips.py`: `tests/test_x.py:6: pytest.mark.skip has no reason=` (also `skipif`, `xfail`, `pytest.skip()`) | Make the test pass or delete it, never skip it. In Python only, a skip about the environment (a platform, an optional dependency) or a tracked bug stays, with `reason=` saying so | Skipping a failing test to land a change, a vague `reason="flaky"`, commenting the test out, a new `biome-ignore` comment, or removing the rule or the `test-skips` hook |
 | File maintainability | A file's FTA score is above `score_cap` | Split the file by responsibility | Raising `score_cap` or adding the file to `exclude_filenames` |
+| File length | `file-length: 1 file(s) over the limit of 400 lines:` then `src/billing.ts: 431 lines (limit 400)` for each file | Split the file by responsibility: move each cohesive group of functions or classes into its own module and import it back | Raising `maxLines` / `max-lines`, adding the file or its folder to `exclude`, narrowing `include`, or joining lines to get under the limit |
 | Duplication | jscpd finds clones above the threshold | Extract the shared logic once | Raising `threshold` or wrapping the clone in `jscpd:ignore` |
 | Import boundaries | A cycle, or an import from a layer above | Move the shared code into a lower module; make the import point down | Adding a rule exception, an `ignore_imports` entry or emptying `LAYERS` / `layers` |
 | Dead code and dependencies | knip, vulture or deptry reports an unused or missing item | Delete the dead code; add or remove the dependency | Adding it to `ignore` lists or lowering vulture's confidence to hide it |

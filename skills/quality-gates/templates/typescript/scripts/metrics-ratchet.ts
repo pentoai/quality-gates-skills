@@ -1,8 +1,9 @@
 /**
- * Tighten the thresholds in `fta.json`, `cccc.toml` and the coverage thresholds of
- * `vitest.config.ts` to what the code measures today. A threshold is only ever made stricter:
- * a limit goes down, a coverage floor goes up, and one already at or past the measured value
- * is left alone. Run it after `pnpm test`, which writes `coverage/coverage-summary.json`.
+ * Tighten the thresholds in `fta.json`, `cccc.toml`, `file-length.json` and the coverage
+ * thresholds of `vitest.config.ts` to what the code measures today. A threshold is only ever
+ * made stricter: a limit goes down (`maxLines` to the longest file `scripts/file-length.ts`
+ * checks), a coverage floor goes up, and one already at or past the measured value is left
+ * alone. Run it after `pnpm test`, which writes `coverage/coverage-summary.json`.
  * Nothing is written unless every report and config was read, so a failure changes no file.
  * Exit code 2 means a report or config could not be read; the message names the file.
  */
@@ -41,12 +42,17 @@ function parseJson(file: string, text: string): unknown {
 	}
 }
 
-/** Run a tool from node_modules/.bin and parse its stdout as JSON. */
-function runJson(tool: string, args: string[]): unknown {
-	const bin = join("node_modules", ".bin", tool);
+/** Run a tool from node_modules/.bin (or node, for a script) and parse its stdout as JSON. */
+function runJson(
+	tool: string,
+	args: string[],
+	what = `${tool} report`,
+): unknown {
+	const bin =
+		tool === "node" ? process.execPath : join("node_modules", ".bin", tool);
 	const result = spawnSync(bin, args, { encoding: "utf8" });
 	if (result.error) fail(bin, "cannot be run");
-	return parseJson(`${tool} report`, result.stdout ?? "");
+	return parseJson(what, result.stdout ?? "");
 }
 
 function ftaMax(): number {
@@ -58,6 +64,17 @@ function ftaMax(): number {
 	// fta-cli ignores the whole fta.json when score_cap is not an integer, so round up: the
 	// cap then stays at or above the worst measured score.
 	return Math.ceil(Math.max(...scores));
+}
+
+/** The line count of the longest file `scripts/file-length.ts` checks. */
+function fileLengthMax(): number {
+	parseJson("file-length.json", read("file-length.json"));
+	const args = ["scripts/file-length.ts", "--json"];
+	const report = runJson("node", args, "scripts/file-length.ts report");
+	const longest = isRecord(report) ? report.longest : undefined;
+	if (typeof longest !== "number")
+		return fail("file-length.json", "matches no file");
+	return longest;
 }
 
 function maxOf(summary: unknown, key: string): number | undefined {
@@ -92,23 +109,19 @@ function coverageTotals(): Record<string, number> {
 	return floors;
 }
 
-/** Rewrite `pattern`'s captured number to `current` when that is stricter; keep other bytes. */
-function tighten(
-	edit: Edit,
-	file: string,
-	key: string,
-	pattern: RegExp,
-	current: number,
-	stricter: (old: number, now: number) => boolean,
-): void {
-	const match = pattern.exec(edit.text);
+/** Lower `key` in a JSON or TOML config to `current` when that is lower; keep other bytes. */
+function tighten(edit: Edit, file: string, key: string, current: number): void {
+	const syntax = file.endsWith(".json")
+		? `("${key}"\\s*:\\s*)(\\S+?)(?=\\s*[,}\\n])`
+		: `^(${key}\\s*=\\s*)([^\\s#]+)(?=\\s*(?:#.*)?$)`;
+	const match = new RegExp(syntax, "m").exec(edit.text);
 	if (!match) {
 		console.error(`metrics:ratchet: ${file}: no ${key} found; skipped`);
 		return;
 	}
 	const old = Number(match[2]);
 	if (!Number.isFinite(old)) fail(file, `${key} is not a number`);
-	if (!stricter(old, current)) return;
+	if (!lower(old, current)) return;
 	const start = match.index + match[1].length;
 	edit.text = `${edit.text.slice(0, start)}${current}${edit.text.slice(start + match[2].length)}`;
 	edit.changes.push({ file, key, from: old, to: current });
@@ -117,28 +130,12 @@ function tighten(
 const lower = (old: number, now: number) => now < old;
 const higher = (old: number, now: number) => now > old;
 
-function ratchetFta(max: number): Edit {
-	const file = "fta.json";
+/** Lower each limit in `file` (`fta.json`, `cccc.toml`, `file-length.json`) to its measure. */
+function ratchetLimits(file: string, limits: Record<string, number>): Edit {
 	const edit: Edit = { text: read(file), changes: [] };
-	parseJson(file, edit.text);
-	const pattern = /("score_cap"\s*:\s*)(\S+?)(?=\s*[,}\n])/;
-	tighten(edit, file, "score_cap", pattern, max, lower);
-	return edit;
-}
-
-function ratchetCccc(max: { cognitive: number; cyclomatic: number }): Edit {
-	const file = "cccc.toml";
-	const edit: Edit = { text: read(file), changes: [] };
-	for (const [key, now] of [
-		["max-cognitive", max.cognitive],
-		["max-cyclomatic", max.cyclomatic],
-	] as const) {
-		const pattern = new RegExp(
-			`^(${key}\\s*=\\s*)([^\\s#]+)(?=\\s*(?:#.*)?$)`,
-			"m",
-		);
-		tighten(edit, file, key, pattern, now, lower);
-	}
+	if (file.endsWith(".json")) parseJson(file, edit.text);
+	for (const [key, max] of Object.entries(limits))
+		tighten(edit, file, key, max);
 	return edit;
 }
 
@@ -209,8 +206,17 @@ function ratchetVitest(floors: Record<string, number>): Edit {
 function main(): void {
 	const fta = ftaMax();
 	const cccc = ccccMax();
+	const longest = fileLengthMax();
 	const floors = coverageTotals();
-	const edits = [ratchetFta(fta), ratchetCccc(cccc), ratchetVitest(floors)];
+	const edits = [
+		ratchetLimits("fta.json", { score_cap: fta }),
+		ratchetLimits("cccc.toml", {
+			"max-cognitive": cccc.cognitive,
+			"max-cyclomatic": cccc.cyclomatic,
+		}),
+		ratchetLimits("file-length.json", { maxLines: longest }),
+		ratchetVitest(floors),
+	];
 	const changes = edits.flatMap((edit) => edit.changes);
 	if (changes.length === 0) {
 		console.log(
@@ -218,7 +224,12 @@ function main(): void {
 		);
 		return;
 	}
-	const files = ["fta.json", "cccc.toml", "vitest.config.ts"];
+	const files = [
+		"fta.json",
+		"cccc.toml",
+		"file-length.json",
+		"vitest.config.ts",
+	];
 	edits.forEach((edit, i) => {
 		if (edit.changes.length > 0) writeFileSync(files[i], edit.text);
 	});

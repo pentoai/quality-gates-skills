@@ -69,6 +69,10 @@ jobs:
       - name: import-linter
         run: uv run lint-imports
 
+      # Also part of the pre-commit run; a named step makes an over-long file easy to find.
+      - name: file length
+        run: uv run python scripts/check_file_length.py
+
       # Known vulnerabilities in the production dependencies: `[project] dependencies` from
       # uv.lock, direct and transitive. Dependency groups (`dev` and any other) and optional
       # extras are left out; add `--all-extras` to `uv export` when the extras ship. Any known

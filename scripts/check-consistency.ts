@@ -2,7 +2,8 @@
  * Fail when the docs an agent reads drift from the files it copies. Checks that
  * 1. every template file is in the "Copy the templates" table of its reference, and every row
  *    names an existing file;
- * 2. the thresholds in the templates equal the Default column in SKILL.md and README.md;
+ * 2. the thresholds in the templates (file-length limit included) equal the Default column in
+ *    SKILL.md and README.md;
  * 3. the jscpd, cccc, gitleaks and pip-audit versions agree wherever they are pinned or named,
  *    and each verify.yml checks the gitleaks download against a SHA-256;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
@@ -116,6 +117,7 @@ function checkThresholds(): void {
 	const cognitive = defaultOf(skillMd, "Cognitive", DEFAULT)[0];
 	const coverage = defaultOf(skillMd, "Tests", DEFAULT)[0];
 	const fta = defaultOf(skillMd, "File maintainability", DEFAULT)[0];
+	const fileLength = defaultOf(skillMd, "File length", DEFAULT)[0];
 	const dup = defaultOf(skillMd, "Duplication", DEFAULT)[0];
 	const [cccc, ccccCyclomatic] = numbers(
 		gateRow(skillMd, "Cyclomatic")[TS] ?? "",
@@ -149,6 +151,11 @@ function checkThresholds(): void {
 		defaultOf(readme, "Duplication", DEFAULT)[0],
 		dup,
 	);
+	expectEqual(
+		"README file length default",
+		defaultOf(readme, "File length", DEFAULT)[0],
+		fileLength,
+	);
 	const readmeCyclomatic = numbers(
 		gateRow(readme, "Cyclomatic")[DEFAULT] ?? "",
 	);
@@ -180,6 +187,16 @@ function checkThresholds(): void {
 	expectEqual("cccc.toml max-cognitive", cfg["max-cognitive"], cccc);
 	expectEqual("cccc.toml max-cyclomatic", cfg["max-cyclomatic"], cccc);
 	expectEqual("fta.json score_cap", json(`${ts}/fta.json`).score_cap, fta);
+	expectEqual(
+		"file-length.json maxLines",
+		json(`${ts}/file-length.json`).maxLines,
+		fileLength,
+	);
+	expectEqual(
+		"file-length.toml max-lines",
+		toml(`${py}/file-length.toml`)["max-lines"],
+		fileLength,
+	);
 	expectEqual(
 		"typescript .jscpd.json threshold",
 		json(`${ts}/.jscpd.json`).threshold,
@@ -335,6 +352,12 @@ function checkIgnores(): void {
 			json(`${py}/.jscpd.json`).ignore,
 		),
 		"knip.json ignore": JSON.stringify(json(`${ts}/knip.json`).ignore),
+		"file-length.json exclude": JSON.stringify(
+			json(`${ts}/file-length.json`).exclude,
+		),
+		"file-length.toml exclude": JSON.stringify(
+			toml(`${py}/file-length.toml`).exclude,
+		),
 		"vitest.config.ts test.exclude": read(`${ts}/vitest.config.ts`),
 		"pyproject ruff extend-exclude": JSON.stringify(
 			dig(pyproject, "tool", "ruff", "extend-exclude"),
