@@ -50,6 +50,8 @@ instead of loosening it.
 | `assert` in production code | | Ruff (`S101`; allowed in `tests/`) | 0 findings |
 | Types | `tsc`, strict flags | [mypy](https://mypy-lang.org), strict | 0 errors |
 | Tests and coverage | [Vitest](https://vitest.dev) | [pytest](https://pytest.org) + pytest-cov | 85% in logic layers |
+| Focused tests | Biome (`noFocusedTests`: `.only`) | | 0 findings |
+| Skipped tests | Biome (`noSkippedTests`: every `.skip`, `xit`) | `check_test_skips.py` (skip, skipif, xfail need `reason=`) | 0 findings |
 | File maintainability | [FTA](https://ftaproject.dev) | | score 60 |
 | Duplication | [jscpd](https://github.com/kucherenko/jscpd) | jscpd | 5%, plus new clones on PRs |
 | Import boundaries | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) | [import-linter](https://import-linter.readthedocs.io) | 0 cycles, 0 layer violations (layers set per repo) |

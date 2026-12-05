@@ -20,6 +20,8 @@ secret, never lands.
 | `assert` in production code | (n/a) | Ruff `S101` (allowed in `tests/`) | 0 findings |
 | Types | `tsc --noEmit`, strict flags | mypy `strict = true` | 0 errors |
 | Tests and coverage | Vitest + `@vitest/coverage-v8` | pytest + pytest-cov | 85% in logic layers |
+| Focused tests | Biome `noFocusedTests` (`.only`) | (n/a: pytest has no `.only`) | 0 findings |
+| Skipped tests | Biome `noSkippedTests` (every skip) | `scripts/check_test_skips.py` (`skip`, `skipif`, `xfail` without `reason=`) | 0 findings |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
 | Duplication | jscpd | jscpd | 5%, plus new clones on PRs (warning) |
 | Import boundaries | dependency-cruiser | import-linter | 0 cycles, 0 layer violations (layers set per repo) |
@@ -196,7 +198,8 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 
 Fix the code, not the gate. The rules are in the language's `quality-gates.md` (which step 3
 copies into the repo's agent instructions): split complex functions and files, extract
-duplicated logic, delete dead code, and add tests for changed logic. Raise a threshold only when
+duplicated logic, delete dead code, and add tests for changed logic. Make a failing test pass
+or delete it; never skip it or leave `.only` behind. Raise a threshold only when
 the user asks, in its own commit, with the reason.
 
 For each gate's typical failure, fix and forbidden shortcut, see "Fixing a failing gate" in

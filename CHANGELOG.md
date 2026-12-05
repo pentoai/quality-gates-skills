@@ -3,6 +3,17 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.7.0] - 2026-12-05
+
+- Both templates refuse focused and unexplained skipped tests. TypeScript: `biome.json` makes
+  `noFocusedTests` and `noSkippedTests` errors, so every `.only` and every skip is refused.
+  Python: a new `test-skips` pre-commit hook runs `scripts/check_test_skips.py`, which refuses
+  `pytest.mark.skip`, `skipif` and `xfail` (and `pytest.skip()` / `pytest.xfail()` calls)
+  without a `reason=`; a skip with a reason is accepted. The asymmetry is deliberate: `it.skip`
+  cannot carry a reason, a pytest marker can. README, `SKILL.md`, both references, both
+  `quality-gates.md` and `calibration.md` (Focused tests and Skipped tests remediation rows)
+  say so, and the fixtures prove each refusal.
+
 ## [0.6.0] - 2026-12-05
 
 - Both templates: a gitleaks 8.30.1 secrets gate. The husky and pre-commit hooks scan the

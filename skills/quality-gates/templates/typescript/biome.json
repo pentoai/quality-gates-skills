@@ -65,6 +65,8 @@
 			},
 			"suspicious": {
 				"noExplicitAny": "error",
+				"noFocusedTests": "error",
+				"noSkippedTests": "error",
 				"noEmptyBlockStatements": "error",
 				"noConsole": {
 					"level": "error",

@@ -72,7 +72,7 @@ merge_mixed_config() { # <repo>
 	cd "$1"
 	sed -E -i \
 		-e 's|entry: uv run ruff|entry: uv run --project backend ruff|' \
-		-e 's|entry: uv run (mypy\|pytest\|complexipy\|vulture\|deptry\|lint-imports)|entry: uv run --directory backend \1|' \
+		-e 's|entry: uv run (mypy\|pytest\|complexipy\|vulture\|deptry\|lint-imports\|python)|entry: uv run --directory backend \1|' \
 		-e 's|^( +)types_or: \[python, pyi\]|&\n\1files: ^backend/|' \
 		-e '/# gitleaks is a Go binary/,/^$/d' \
 		-e '/- id: jscpd/,$d' .pre-commit-config.yaml
@@ -193,6 +193,30 @@ assert_wrong_gitleaks_refused() { # <repo>
 		|| { cat "$WORK/gitleaks.log"; fail "the hook did not print the gitleaks install command"; }
 	echo "refused as expected: wrong gitleaks version, install command printed"
 	git checkout -q HEAD -- .env.example
+}
+
+# Focused and skipped tests (biome.json noFocusedTests, noSkippedTests): a committed `it.only`
+# or `it.skip` must be refused with its rule named. Biome's fix for both is unsafe, so
+# lint-staged's `biome check --write` cannot quietly rewrite them.
+TS_FOCUSED='import { expect, it } from "vitest";
+import { greet } from "./greet.js";
+
+it.only("greet names the person", () => {
+	expect(greet("Ada")).toBe("Hello, Ada!");
+});'
+TS_SKIPPED="${TS_FOCUSED/it.only/it.skip}"
+
+# Python skips (scripts/check_test_skips.py, the test-skips hook): a bare
+# `@pytest.mark.skip` is refused, the same test with `reason=` commits.
+assert_py_skips() { # <repo>
+	local repo="$1"
+	assert_bad_commit_refused "$repo" tests/test_skipped.py \
+		"$(cat "$PY_VIOLATIONS_DIR/skips/test_skip_bare.py")" "pytest.mark.skip has no reason="
+	cd "$repo"
+	cp "$PY_VIOLATIONS_DIR/skips/test_skip_with_reason.py" tests/test_skipped.py
+	git add tests/test_skipped.py
+	git commit -q -m "Skip a test with a reason" || fail "the skip with reason= was refused"
+	echo "accepted as expected: @pytest.mark.skip with reason="
 }
 
 commit_clean() { # <repo>: a good commit must pass the hooks
@@ -355,6 +379,9 @@ test_typescript() {
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 	step "typescript: any, non-null assertion and empty block are refused"
 	assert_slop_rules "$repo"
+	step "typescript: a committed it.only and it.skip are refused"
+	assert_bad_commit_refused "$repo" src/lib/focused.test.ts "$TS_FOCUSED" noFocusedTests
+	assert_bad_commit_refused "$repo" src/lib/skipped.test.ts "$TS_SKIPPED" noSkippedTests
 	step "typescript: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"
@@ -386,6 +413,8 @@ test_python() {
 	assert_slop_refused "$repo" assert_in_src.py S101
 	assert_slop_clean_passes "$repo"
 	assert_bad_commit_refused "$repo" src/demo_app/noisy.py "$PY_BAD"
+	step "python: a skip without reason= is refused, one with reason= commits"
+	assert_py_skips "$repo"
 	step "python: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"
