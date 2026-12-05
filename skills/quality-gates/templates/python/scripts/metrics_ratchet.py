@@ -60,7 +60,9 @@ def measured_complexity() -> int:
 
 def measured_coverage() -> int:
     what = "measured coverage (coverage report)"
-    report = run_json(what, ["coverage", "json", "-q", "-o", "-"])
+    # `--fail-under=0`: below `fail_under`, coverage appends "Coverage failure: ..." to the
+    # JSON on stdout. The ratchet must still read the total, to leave the floor alone.
+    report = run_json(what, ["coverage", "json", "-q", "-o", "-", "--fail-under=0"])
     totals = report.get("totals") if isinstance(report, dict) else None
     percent = totals.get("percent_covered") if isinstance(totals, dict) else None
     if not isinstance(percent, int | float):
@@ -68,15 +70,37 @@ def measured_coverage() -> int:
     return math.floor(percent)
 
 
+HEADER = re.compile(
+    r"^[ \t]*\[\[?[ \t]*([^\[\]\r\n]+?)[ \t]*\]\]?[ \t]*(?:#.*)?\r?$", re.MULTILINE
+)
+
+
+def starts_statement(text: str, pos: int) -> bool:
+    """Whether `pos` is between two TOML statements: the text before it parses on its own.
+    A line inside a multi-line array or string fails that, however much it looks like a
+    header."""
+    try:
+        tomllib.loads(text[:pos])
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
 def table_span(text: str, table: str) -> tuple[int, int] | None:
     """The offsets of a TOML table's body, from its header to the next header."""
-    header = re.search(
-        rf"^\[{re.escape(table)}\][ \t]*(?:#.*)?\r?$", text, re.MULTILINE
-    )
-    if not header:
-        return None
-    following = re.compile(r"^[ \t]*\[", re.MULTILINE).search(text, header.end())
-    return header.end(), following.start() if following else len(text)
+    headers = [m for m in HEADER.finditer(text) if starts_statement(text, m.start())]
+    for i, header in enumerate(headers):
+        if header[1] == table:
+            following = headers[i + 1].start() if i + 1 < len(headers) else len(text)
+            return header.end(), following
+    return None
+
+
+def configured(parsed: dict[str, object], table: str, key: str) -> object:
+    value: object = parsed
+    for part in [*table.split("."), key]:
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
 
 
 def tighten(
@@ -87,25 +111,38 @@ def tighten(
     stricter: Callable[[float, int], bool],
 ) -> tuple[str, str | None]:
     """Rewrite `key` in `table` to `measured` when that is stricter; keep every other byte."""
+    value = configured(tomllib.loads(text), table, key)
+    if value is None:
+        warn(f"no {key} in [{table}]; skipped")
+        return text, None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise RatchetError(f"pyproject.toml: {key} is not a number")
     span = table_span(text, table)
     pattern = re.compile(
         rf"^([ \t]*{re.escape(key)}[ \t]*=[ \t]*)([^\s#]+)", re.MULTILINE
     )
     match = pattern.search(text, *span) if span else None
-    if not match:
-        print(
-            f"metrics_ratchet: pyproject.toml: no {key} in [{table}]; skipped",
-            file=sys.stderr,
+    if not match or not same_number(match[2], value):
+        warn(
+            f"{key} in [{table}] is not a plain `{key} = <number>` line; edit it by hand"
         )
         return text, None
-    try:
-        old = float(match[2])
-    except ValueError as error:
-        raise RatchetError(f"pyproject.toml: {key} is not a number") from error
-    if not stricter(old, measured):
+    if not stricter(value, measured):
         return text, None
     new_text = text[: match.start(2)] + str(measured) + text[match.end(2) :]
     return new_text, f"pyproject.toml: {key} {match[2]} -> {measured}"
+
+
+def same_number(token: str, value: float) -> bool:
+    """Whether the matched token is the value tomllib parsed, so the regex found the key."""
+    try:
+        return float(token) == value
+    except ValueError:
+        return False
+
+
+def warn(message: str) -> None:
+    print(f"metrics_ratchet: pyproject.toml: {message}", file=sys.stderr)
 
 
 def lower(old: float, now: int) -> bool:

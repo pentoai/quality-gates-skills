@@ -72,6 +72,12 @@ highest function complexity in complexipy's JSON report, and the total in `cover
   rewrites a threshold.
 - It ignores targets recorded in comments, and leaves Ruff's limits (`max-complexity`,
   `PLR091x`) to the audit. It needs Python 3.11+ (`tomllib`).
+- The complexity limit has no lower bound. When every function measures 0 (no branching, as
+  in a young codebase), the limit becomes 0 and the next function with an `if` fails the
+  gate. If that is stricter than the repo wants, do not commit that change; run the ratchet
+  again once the code has real logic.
+- It reads both values even when the code breaks the current thresholds (complexipy exits 1,
+  coverage is under `fail_under`); that case is a regression, and the value stays as it is.
 
 ## Framework notes
 

@@ -33,12 +33,35 @@ after(() => {
 });
 
 /** Tool stdout; a number becomes a report with that value, a string is printed as is. */
-type Measured = { complexity?: number | string; coverage?: number | string };
+type Measured = {
+	complexity?: number | string;
+	coverage?: number | string;
+	complexipyBreach?: Breach;
+	coverageBreach?: Breach;
+};
 
-function fake(root: string, tool: string, stdout: string): void {
+/**
+ * How a real tool behaves when the code breaks the configured threshold: it appends `tail` to
+ * stdout and exits with `code`, unless it was called with the `unless` argument.
+ */
+type Breach = { code: number; tail?: string; unless?: string };
+
+function fake(
+	root: string,
+	tool: string,
+	stdout: string,
+	breach?: Breach,
+): void {
 	const bin = join(root, "bin", tool);
 	writeFileSync(`${bin}.out`, stdout);
-	writeFileSync(bin, `#!/bin/sh\ncat "${bin}.out"\n`);
+	const lines = ["#!/bin/sh", `cat "${bin}.out"`];
+	if (breach) {
+		if (breach.unless) {
+			lines.push(`case " $* " in *" ${breach.unless} "*) exit 0;; esac`);
+		}
+		lines.push(`printf '%s' '${breach.tail ?? ""}'`, `exit ${breach.code}`);
+	}
+	writeFileSync(bin, `${lines.join("\n")}\n`);
 	chmodSync(bin, 0o755);
 }
 
@@ -65,6 +88,7 @@ function project(measured: Measured = {}, pyproject = PYPROJECT): string {
 		root,
 		"complexipy",
 		typeof complexity === "number" ? complexipyReport(complexity) : complexity,
+		measured.complexipyBreach,
 	);
 	fake(
 		root,
@@ -72,6 +96,7 @@ function project(measured: Measured = {}, pyproject = PYPROJECT): string {
 		typeof coverage === "number"
 			? JSON.stringify({ totals: { percent_covered: coverage } })
 			: coverage,
+		measured.coverageBreach,
 	);
 	return root;
 }
@@ -163,6 +188,73 @@ describe("never loosens", () => {
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(result.stdout, /nothing changed/);
+		assert.equal(pyproject(root), text);
+	});
+});
+
+describe("reads the measurement while the code breaks the threshold", () => {
+	test("coverage below fail_under: reads the total, leaves the floor", () => {
+		// Real `coverage json` appends this line to the JSON unless --fail-under=0 is passed.
+		const root = project({
+			coverage: 72.5,
+			coverageBreach: {
+				code: 2,
+				tail: "Coverage failure: total of 72 is less than fail-under=85\n",
+				unless: "--fail-under=0",
+			},
+		});
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /nothing changed/);
+		assert.equal(pyproject(root), PYPROJECT);
+	});
+
+	test("complexity above the limit: complexipy exits 1, the report is still read", () => {
+		const root = project({ complexity: 21, complexipyBreach: { code: 1 } });
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /nothing changed/);
+		assert.equal(pyproject(root), PYPROJECT);
+	});
+});
+
+describe("finds the keys in their tables", () => {
+	test("a header-like line inside an array or a string does not end or start a table", () => {
+		const text = `[tool.example]
+note = """
+[tool.coverage.report]
+fail_under = 10
+"""
+
+[tool.complexipy]
+exclude = [
+  ["generated"]
+]
+max-complexity-allowed = 15
+
+[tool.coverage.report]
+fail_under = 85
+`;
+		const root = project({ complexity: 9, coverage: 91.2 }, text);
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(
+			pyproject(root),
+			text
+				.replace("max-complexity-allowed = 15", "max-complexity-allowed = 9")
+				.replace("fail_under = 85", "fail_under = 91"),
+		);
+	});
+
+	test("a dotted key it cannot rewrite in place is skipped with a warning", () => {
+		const text = "[tool.coverage]\nreport.fail_under = 85\n";
+		const root = project({ coverage: 91.2 }, text);
+		const result = run(root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(
+			result.stderr,
+			/fail_under in \[tool\.coverage\.report\] is not a plain/,
+		);
 		assert.equal(pyproject(root), text);
 	});
 });
