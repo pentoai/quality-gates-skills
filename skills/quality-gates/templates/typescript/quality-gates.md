@@ -16,6 +16,7 @@ say a change is done.
 | Import boundaries | `pnpm metrics:deps` (dependency-cruiser, `.dependency-cruiser.cjs`) | a circular import, or an import from a layer above (layers listed in `LAYERS`; empty by default, so only cycles fail) |
 | Dead code and dependencies | `pnpm lint:unused` (knip) | an unused file, export or dependency |
 | Build | `pnpm build` (pre-push) | the build fails |
+| Dependency audit | `pnpm audit --prod --audit-level=high` (CI only) | a production dependency (`dependencies`, `optionalDependencies`) has a high or critical advisory, or the advisory service is unreachable |
 
 When a gate fails, fix the code, not the gate. The fix and the forbidden shortcut for each gate
 are in "Fixing a failing gate" in `references/calibration.md` of the quality-gates skill:
@@ -36,6 +37,12 @@ tell the user to rotate it; it was on disk and may be in a commit already. A fal
 fake test value) is allowed only with a `// gitleaks:allow <why>` comment on that line or an
 `[[allowlists]]` entry in `.gitleaks.toml` whose `description` says why, never to land a real
 secret. When the hook says gitleaks is missing, run the install command it prints.
+
+Dependency audit: when it lists an advisory, upgrade the dependency to the fixed version it
+names (for a transitive one, upgrade what pulls it in). Allow-list an advisory only when no
+fixed version exists, never to land a change: add its GHSA ID to `auditConfig.ignoreGhsas` in
+`pnpm-workspace.yaml` with the reason in a comment above it. When the step fails because the
+advisory service is unreachable, it is an outage, not a finding: rerun the job.
 
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.

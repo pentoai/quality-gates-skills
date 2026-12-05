@@ -279,4 +279,57 @@ describe("check-pins", () => {
 		assert.equal(new Set(gitleaks.map((pin) => pin.version)).size, 1);
 		assert.match(gitleaks[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
 	});
+
+	test("the pip-audit pin is looked up on PyPI and compared", async () => {
+		const dir = project({
+			"p/github/workflows/verify.yml":
+				"        run: |\n          uvx --from pip-audit==2.9.0 pip-audit --strict \\\n",
+		});
+		const pypi = (async (url: string) =>
+			url === "https://pypi.org/pypi/pip-audit/json"
+				? Response.json({ info: { version: "2.10.1" } })
+				: new Response("{}", { status: 404 })) as typeof fetch;
+		const { out } = await report(dir, { fetch: pypi, token: undefined });
+		assert.match(
+			rowFor(out, "pip-audit") ?? "",
+			/verify\.yml:2\s+2\.9\.0\s+2\.10\.1\s+outdated/,
+		);
+	});
+
+	test("a pip-audit pin replaced by a tag or no version is unparsed", () => {
+		const file = "python/github/workflows/verify.yml";
+		const content = readFileSync(join(templates, file), "utf8");
+		for (const floating of [
+			"uvx pip-audit",
+			"uvx pip-audit@latest",
+			"uvx --from pip-audit>=2 pip-audit",
+			"uvx --from pip-audit==2.10 pip-audit",
+		]) {
+			const changed = content.replace(
+				/uvx --from pip-audit==\d+\.\d+\.\d+ pip-audit/,
+				floating,
+			);
+			assert.notEqual(changed, content);
+			const found = parsePins(file, changed);
+			assert.ok(
+				found.some((item) => !isPin(item) && /pip-audit/.test(item.text)),
+				`"${floating}" should be unparsed`,
+			);
+			assert.ok(
+				!found.some((item) => isPin(item) && item.kind === "pypi"),
+				`"${floating}" still reads as a pip-audit pin`,
+			);
+		}
+	});
+
+	test("the real Python verify.yml pins pip-audit to an exact version", () => {
+		const file = "python/github/workflows/verify.yml";
+		const pins = parsePins(
+			file,
+			readFileSync(join(templates, file), "utf8"),
+		).filter((item): item is Pin => isPin(item) && item.kind === "pypi");
+		assert.equal(pins.length, 1);
+		assert.equal(pins[0]?.name, "pip-audit");
+		assert.match(pins[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
+	});
 });

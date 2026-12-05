@@ -93,6 +93,46 @@ of two ways, and the reason is always written down where the allow is:
 
 Say why in the commit message too. Never widen an allowlist to land a change.
 
+## Dependency audit (CI only)
+
+`verify.yml` runs [pip-audit](https://github.com/pypa/pip-audit) through `uvx`, pinned
+(`pip-audit==2.10.1`), after the pre-commit step. `uv export --frozen --no-default-groups
+--no-emit-project` writes the locked production dependencies from `uv.lock` to a hashed
+requirements file: `[project] dependencies`, direct and transitive. Dependency groups (`dev`
+and any other) and optional extras are left out; add `--all-extras` (or `--extra <name>`) to
+the export when the extras ship. In a uv workspace, add `--no-emit-workspace` too. pip-audit
+audits that file without resolving again (`--disable-pip`), and `--strict` fails the step when a
+package cannot be audited instead of skipping it. pip-audit has no severity filter, so any
+known advisory fails. It is never in a hook: it needs the network, and a new advisory can fail
+it with no code change, so a hook would refuse commits that did not cause the failure.
+
+When the advisory service (the PyPI JSON API) cannot be reached, pip-audit raises a connection
+error and the step fails. It does not warn and pass. A red audit step that ends in a
+`requests.exceptions` traceback (`ConnectionError`, `ProxyError`, a timeout or an HTTP 5xx) is an
+outage, not a finding: rerun the job (GitHub → the run → Re-run jobs → Re-run failed jobs, or
+`gh run rerun <run-id> --failed`) once PyPI is back. Locally, the step's two commands reproduce
+it (write the export to any path instead of `$RUNNER_TEMP`).
+
+Fix a finding by upgrading the dependency to a fixed version from the report's "Fix Versions"
+column (`uv lock --upgrade-package <pkg>`, or raise its lower bound in `pyproject.toml` and run
+`uv lock`). Only when no fixed version exists, or the vulnerable code is unreachable, allow-list
+the advisory with `--ignore-vuln <ID>` on the pip-audit line, and record the reason in the
+comment above the step, one line per ID:
+
+```yaml
+      # Ignored advisories (pip-audit --ignore-vuln):
+      # - PYSEC-2026-1234 (somepkg <= 1.2.3): no fixed release yet; we never pass untrusted
+      #   input to somepkg.parse. Revisit when 1.2.4 ships. Allowed by <name>, 2026-12-05.
+      - name: Dependency audit
+        run: |
+          uv export --frozen --no-default-groups --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip \
+            -r "$RUNNER_TEMP/requirements.txt" --ignore-vuln PYSEC-2026-1234
+```
+
+`pnpm pins` reports when pip-audit has a newer release.
+
 ## Ratchet the thresholds
 
 `scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`:
@@ -162,6 +202,12 @@ virtualenv, use the tool names alone and activate the virtualenv first; in CI, i
 `pip install -e ".[dev]"` (or the requirements file) instead of `uv sync --locked`, and use
 `actions/setup-python` instead of `astral-sh/setup-uv`.
 
+For the dependency audit, export the locked production dependencies with the project's tool
+(`poetry export --only main -f requirements.txt`, `pdm export --prod`), or use the pinned
+requirements file, and run
+`pipx run --spec pip-audit==2.10.1 pip-audit --strict --disable-pip -r <file>`.
+`--disable-pip` needs hashes; without them, use `--no-deps` on a fully pinned file.
+
 ## Existing tools
 
 - **Black, isort, flake8, pyupgrade, autoflake.** Ruff covers all of them. Ask before
@@ -197,6 +243,6 @@ in the one command, add `--hook-stage pre-push`: hooks without `stages` run in e
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install uv, `uv sync --locked`,
-`uv run pre-commit run --all-files`, and on pull requests
+`uv run pre-commit run --all-files`, the pip-audit step above, and on pull requests
 `npx jscpd . --baseline-from-ref origin/main --fail-on-new-clones`. Set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.

@@ -69,6 +69,21 @@ jobs:
       - name: import-linter
         run: uv run lint-imports
 
+      # Known vulnerabilities in the production dependencies: `[project] dependencies` from
+      # uv.lock, direct and transitive. Dependency groups (`dev` and any other) and optional
+      # extras are left out; add `--all-extras` to `uv export` when the extras ship. Any known
+      # advisory fails (pip-audit has no severity filter); --strict also fails when a package
+      # cannot be audited. CI only, never a hook: it needs the network and its result changes
+      # without a code change. An unreachable advisory service fails the step; rerun the job.
+      # Allow-list an advisory with no fix with `--ignore-vuln <ID>` on the pip-audit line and
+      # a comment above this step giving the ID and the reason.
+      - name: Dependency audit
+        run: |
+          uv export --frozen --no-default-groups --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip \
+            -r "$RUNNER_TEMP/requirements.txt"
+
       # A pull request should not add duplication, even under the threshold. Reported as a
       # warning: flip continue-on-error to false to make new clones fail the check.
       - name: jscpd new clones

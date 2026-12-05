@@ -7,7 +7,8 @@
 
 An agent skill that adds quality gates to a TypeScript or Python repository: the same checks
 run on every commit and in CI, so a change that breaks formatting, types, tests, complexity,
-duplication or dead-code rules, or that adds a secret, never lands.
+duplication or dead-code rules, or that adds a secret, never lands. CI also audits the
+production dependencies for known vulnerabilities.
 
 Your coding agent does the setup. It surveys the repo, installs the tools, adapts the configs,
 measures the code as it is today, sets each threshold so nothing can get worse, and proves
@@ -55,6 +56,7 @@ instead of loosening it.
 | Import boundaries | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) | [import-linter](https://import-linter.readthedocs.io) | 0 cycles, 0 layer violations (layers set per repo) |
 | Dead code and dependencies | [knip](https://knip.dev) | [vulture](https://github.com/jendrikseipp/vulture), [deptry](https://deptry.com) | 0 findings |
 | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) on staged changes; CI scans the new commits | gitleaks | 0 findings |
+| Dependency audit | `pnpm audit --prod` in CI only | [pip-audit](https://github.com/pypa/pip-audit) on the locked production dependencies, in CI only | TS 0 high or critical, Python 0 known advisories |
 | Git hooks | husky + lint-staged | [pre-commit](https://pre-commit.com) | every commit |
 | CI | GitHub Actions `verify.yml` | GitHub Actions `verify.yml` | every PR and push to `main` |
 | One command for everything | `pnpm verify` | `uv run pre-commit run --all-files` | |
@@ -130,8 +132,8 @@ Node 24, pnpm, uv and the gitleaks version pinned in the hook templates. Run it 
 open a pull request; a template change that breaks it is not ready.
 
 `pnpm pins` reports which pins in `skills/quality-gates/templates` are older than the latest
-release: npm devDependencies, jscpd, the cccc and gitleaks versions and GitHub Actions pinned
-by SHA. A gitleaks pin that is not an exact version (`latest`, `v8`) shows as `unparsed`. It
+release: npm devDependencies, jscpd, the cccc and gitleaks versions, pip-audit (on PyPI) and
+GitHub Actions pinned by SHA. A gitleaks pin that is not an exact version (`latest`, `v8`) shows as `unparsed`. It
 prints a table of pin, file:line, pinned version, latest version and status (`ok`,
 `outdated`, `unknown` or `unparsed`). It is report-only and is not part of `pnpm check` or
 CI. It exits 0 unless you pass `--strict`, which exits 1 when a row is outdated or unknown.
@@ -139,8 +141,8 @@ Action lookups need a token: run `GITHUB_TOKEN=$(gh auth token) pnpm pins`, or e
 token that can read public repositories. Without one, or when GitHub rate-limits, action
 rows show `unknown (rate-limited/no token)`. For cccc and gitleaks it compares versions only and
 does not check the checksum, so update the checksum by hand (gitleaks: `GITLEAKS_SHA256` in
-both `verify.yml` templates, from the release's `checksums.txt`). Python package pins (ruff, mypy,
-pre-commit revs) are out of scope.
+both `verify.yml` templates, from the release's `checksums.txt`). Other Python package pins (ruff,
+mypy, pre-commit revs) are out of scope.
 
 The `pins` workflow runs it every Monday at 06:00 UTC (and on manual dispatch) and keeps
 one issue titled `Outdated pins` in step: it opens or updates the issue with one line per

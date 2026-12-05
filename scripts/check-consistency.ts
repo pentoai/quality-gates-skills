@@ -3,8 +3,8 @@
  * 1. every template file is in the "Copy the templates" table of its reference, and every row
  *    names an existing file;
  * 2. the thresholds in the templates equal the Default column in SKILL.md and README.md;
- * 3. the jscpd, cccc and gitleaks versions agree wherever they are pinned, and each verify.yml
- *    checks the gitleaks download against a SHA-256;
+ * 3. the jscpd, cccc, gitleaks and pip-audit versions agree wherever they are pinned or named,
+ *    and each verify.yml checks the gitleaks download against a SHA-256;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
  * 5. CHANGELOG.md has a heading for the plugin.json version;
  * 6. calibration.md has a complete remediation row for every gate in the README gate table.
@@ -257,6 +257,27 @@ function checkVersions(): void {
 		for (const m of read(file).matchAll(/cccc[ @v]+v?(\d+\.\d+\.\d+)/gi)) {
 			if (m[1] !== cccc)
 				fail(`${file}: cccc ${m[1]} differs from cccc-install.ts (${cccc})`);
+		}
+	}
+	checkPipAudit(docs);
+}
+
+/** The Python verify.yml pins pip-audit; every other mention names the same version. */
+function checkPipAudit(docs: string[]): void {
+	const workflow = `${templates}/python/github/workflows/verify.yml`;
+	const pinned = read(workflow).match(/pip-audit==(\d+\.\d+\.\d+)/)?.[1];
+	if (!pinned) {
+		fail(`${workflow}: no exact pip-audit pin (pip-audit==x.y.z)`);
+		return;
+	}
+	for (const file of docs.filter((f) => /\.(md|ya?ml)$/.test(f))) {
+		for (const m of read(file).matchAll(
+			/pip-audit(?:==| )v?(\d+\.\d+\.\d+)/g,
+		)) {
+			if (m[1] !== pinned)
+				fail(
+					`${file}: pip-audit ${m[1]} differs from the Python verify.yml (${pinned})`,
+				);
 		}
 	}
 }
