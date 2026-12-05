@@ -21,6 +21,7 @@ system Node when there is one and downloads one otherwise).
 | `pyproject-fragment.toml` | merge into `pyproject.toml` | `your_package` (coverage `source`, deptry `known_first_party`) and `src/`; `[tool.mypy] files`; `[tool.importlinter] root_package` (set it to the import package) and the `layers` list (fill it with the package's modules, top layer first; leave it empty when none are clear yet); coverage `source` to the logic layers; vulture settings per framework (below) |
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
+| `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
 
@@ -51,6 +52,26 @@ gets its first test for the package's core logic in this change.
 
 Entry points named in `[project.scripts]` are called by the installer, not by code, so vulture
 reports them: add their function names to `ignore_names` in `[tool.vulture]`.
+
+## Ratchet the thresholds
+
+`scripts/metrics_ratchet.py` tightens two thresholds in `pyproject.toml`:
+`max-complexity-allowed` in `[tool.complexipy]` and `fail_under` in `[tool.coverage.report]`.
+Run `uv run pytest`, then `uv run python scripts/metrics_ratchet.py`. It reads two values: the
+highest function complexity in complexipy's JSON report, and the total in `coverage json`
+(from the `.coverage` file pytest just wrote, rounded down to a whole percent).
+
+- It only tightens: the complexity limit only goes down and `fail_under` only goes up. A value
+  equal to the measured one, or already stricter, stays byte-for-byte as it is.
+- It prints `pyproject.toml: key old -> new` per change, or "nothing changed".
+- When a measurement is missing or unparseable (complexipy not installed, no `.coverage`
+  data), it exits 2 with a message naming that measurement and leaves `pyproject.toml`
+  unchanged. A key missing from `pyproject.toml` is skipped with a warning.
+- It is manual. Run it after a change that improved a metric, or in the audit (`SKILL.md`),
+  and commit its change on its own. It is not a hook and not in `verify.yml`, so CI never
+  rewrites a threshold.
+- It ignores targets recorded in comments, and leaves Ruff's limits (`max-complexity`,
+  `PLR091x`) to the audit. It needs Python 3.11+ (`tomllib`).
 
 ## Framework notes
 

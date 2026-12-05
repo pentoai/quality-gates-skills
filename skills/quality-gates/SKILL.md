@@ -163,6 +163,13 @@ to the standard of" another repo). It changes nothing until the user agrees to t
    `references/calibration.md` §4). Run it after any change that improved a metric, and
    commit its output on its own. It never loosens, and it ignores recorded targets.
 
+   Python shortcut: after `uv run pytest`, `uv run python scripts/metrics_ratchet.py` reads
+   two values, the highest complexipy complexity and the coverage total from `coverage json`,
+   and only tightens: it lowers `max-complexity-allowed` and raises `fail_under` in
+   `pyproject.toml` and leaves an equal or stricter value unchanged. It is manual, not in
+   `verify.yml`. When a measurement is missing or unparseable it exits 2, names it and leaves
+   `pyproject.toml` unchanged (see `references/python.md`, "Ratchet the thresholds").
+
 ## Both languages in one repo
 
 - Git runs one pre-commit hook, so one manager owns it. With a `package.json` at the root,
