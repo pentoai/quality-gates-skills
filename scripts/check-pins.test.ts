@@ -19,6 +19,7 @@ import {
 	isPin,
 	type Pin,
 	parsePins,
+	pinRoots,
 	run,
 } from "./check-pins.ts";
 
@@ -26,6 +27,7 @@ const templates = resolve(
 	import.meta.dirname,
 	"../skills/quality-gates/templates",
 );
+const repo = resolve(import.meta.dirname, "..");
 const gitleaksFiles = [
 	"python/.pre-commit-config.yaml",
 	"python/github/workflows/verify.yml",
@@ -66,7 +68,7 @@ async function report(dir: string, env: Env, args: string[] = []) {
 	const log = console.log;
 	console.log = (text: string) => lines.push(text);
 	try {
-		const code = await run(args, dir, env);
+		const code = await run(args, [dir], env);
 		return { code, out: lines.join("\n") };
 	} finally {
 		console.log = log;
@@ -331,5 +333,31 @@ describe("check-pins", () => {
 		assert.equal(pins.length, 1);
 		assert.equal(pins[0]?.name, "pip-audit");
 		assert.match(pins[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
+	});
+
+	test("the release workflow is scanned and every action in it is pinned by SHA", () => {
+		assert.ok(pinRoots.includes(".github/workflows"));
+		const file = ".github/workflows/release.yml";
+		const content = readFileSync(join(repo, file), "utf8");
+		const found = parsePins(file, content);
+		const uses = content.split("\n").filter((l) => /\buses:/.test(l));
+		assert.ok(uses.length > 0);
+		assert.deepEqual(
+			found.filter((item) => !isPin(item)),
+			[],
+			"no action in release.yml is unparsed",
+		);
+		assert.equal(found.filter(isPin).length, uses.length);
+		const floating = content.replace(
+			/(actions\/checkout)@[0-9a-f]{40} # v[\d.]+/,
+			"$1@v7",
+		);
+		assert.notEqual(floating, content);
+		assert.ok(
+			parsePins(file, floating).some(
+				(item) => !isPin(item) && /actions\/checkout@v7/.test(item.text),
+			),
+			"an action pinned by tag is unparsed",
+		);
 	});
 });

@@ -1,0 +1,71 @@
+name: release
+
+# Tags vX.Y.Z and publishes a GitHub release when the version in .claude-plugin/plugin.json
+# changes on main. The notes are that version's CHANGELOG.md section (scripts/release-notes.ts).
+# An existing release is left alone; an existing tag without a release gets its release. A
+# version that is not X.Y.Z, or has no CHANGELOG section, fails the run before any tag is made.
+# Only the current version is released; past versions are not backfilled.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .claude-plugin/plugin.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Read the version
+        id: version
+        run: |
+          version="$(node -p 'require("./.claude-plugin/plugin.json").version')"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check for an existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2> view.err; then
+            echo "Release $TAG already exists; nothing to do."
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif grep -q "release not found" view.err; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            cat view.err >&2
+            exit 1
+          fi
+
+      # Fails on a version that is not X.Y.Z or has no CHANGELOG.md section.
+      - name: Extract the release notes
+        if: steps.existing.outputs.found == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/release-notes.ts "$VERSION" > "$RUNNER_TEMP/notes.md"
+
+      # gh creates the tag on this commit, or uses the tag as it is when it already exists.
+      - name: Create the tag and release
+        if: steps.existing.outputs.found == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --title "$TAG" --target "$GITHUB_SHA" \
+            --notes-file "$RUNNER_TEMP/notes.md"

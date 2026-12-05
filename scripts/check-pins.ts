@@ -1,5 +1,6 @@
 /**
- * Report which pins in the templates are older than the latest release. Maintainer tool:
+ * Report which pins in the templates and this repo's workflows are older than the latest
+ * release. Maintainer tool:
  * it is not part of `pnpm check` or CI, because the answer changes without any commit.
  * Run `pnpm pins [--strict]`. It always exits 0 unless `--strict` is set, and then it exits
  * 1 when a row is outdated or unknown.
@@ -256,10 +257,13 @@ export function formatTable(rows: Row[]): string {
 		.join("\n");
 }
 
-export async function collectRows(root: string, env: Env): Promise<Row[]> {
-	const items = walk(root).flatMap((file) =>
-		parsePins(file, readFileSync(file, "utf8")),
-	);
+/** Where `pnpm pins` and the pins workflow look: the templates and this repo's workflows. */
+export const pinRoots = ["skills/quality-gates/templates", ".github/workflows"];
+
+export async function collectRows(roots: string[], env: Env): Promise<Row[]> {
+	const items = roots
+		.flatMap(walk)
+		.flatMap((file) => parsePins(file, readFileSync(file, "utf8")));
 	const cache = new Map<string, Promise<string>>();
 	return Promise.all(
 		items.map((item) =>
@@ -279,19 +283,15 @@ export function exitCode(rows: Row[], strict: boolean): number {
 
 export async function run(
 	args: string[],
-	root: string,
+	roots: string[],
 	env: Env,
 ): Promise<number> {
-	const rows = await collectRows(root, env);
+	const rows = await collectRows(roots, env);
 	console.log(formatTable(rows));
 	return exitCode(rows, args.includes("--strict"));
 }
 
 if (process.argv[1] === import.meta.filename) {
 	const env = { fetch, token: process.env.GITHUB_TOKEN || undefined };
-	process.exitCode = await run(
-		process.argv.slice(2),
-		"skills/quality-gates/templates",
-		env,
-	);
+	process.exitCode = await run(process.argv.slice(2), pinRoots, env);
 }

@@ -1,8 +1,8 @@
 name: pins
 
-# Weekly: reports outdated pins in the templates (scripts/pins-issue.ts) and keeps one
-# "Outdated pins" issue in step with the result. A failed lookup fails the run and leaves
-# the issue alone.
+# Weekly: reports outdated pins in the templates and .github/workflows (scripts/pins-issue.ts)
+# and keeps one "Outdated pins" issue in step with the result. A failed lookup fails the run
+# and leaves the issue alone.
 on:
   schedule:
     - cron: "0 6 * * 1"
