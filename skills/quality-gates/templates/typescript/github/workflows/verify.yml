@@ -85,9 +85,10 @@ jobs:
             node scripts/thresholds-check.ts --base "$BASE_SHA"
           fi
 
-      # Includes `pnpm metrics:deps`, `pnpm metrics:file-length` and `pnpm metrics:ts-directives`:
-      # a circular or cross-layer import, a file over `maxLines` in file-length.json, a
-      # `@ts-nocheck` or an undescribed `@ts-expect-error` fails here.
+      # Includes `pnpm metrics:deps`, `pnpm metrics:file-length`, `pnpm metrics:ts-directives`
+      # and `pnpm metrics:todo-check`: a circular or cross-layer import, a file over `maxLines`
+      # in file-length.json, a `@ts-nocheck`, an undescribed `@ts-expect-error`, or a TODO,
+      # FIXME, XXX or HACK comment without `#123` or a link on its line fails here.
       - name: pnpm verify
         run: pnpm verify
 

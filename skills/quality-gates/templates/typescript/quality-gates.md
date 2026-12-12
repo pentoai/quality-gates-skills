@@ -10,6 +10,7 @@ say a change is done.
 | Format, lint, import order | `pnpm lint` (Biome; `pnpm lint:fix` writes fixes) | any Biome error |
 | Focused and skipped tests | `pnpm lint` (Biome `noFocusedTests`, `noSkippedTests`) | a test has `.only`, `.skip`, `.fixme`, `xit` or `xdescribe` |
 | Suppressions | `pnpm lint` (Biome `noTsIgnore`) and `pnpm metrics:ts-directives` (in `metrics:check`) | a `@ts-ignore` or `@ts-nocheck`, or a `@ts-expect-error` with no description; it prints `path:line` |
+| TODO comments | `pnpm metrics:todo-check` (`scripts/todo-check.ts`, in `metrics:check`) | a `TODO`, `FIXME`, `XXX` or `HACK` comment, test files included, has no `#123` or `http(s)://` link on the same line; it prints `path:line` |
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | Diff coverage | diff-cover on `coverage/lcov.info` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
@@ -48,6 +49,10 @@ Suppression: fix the type error, never silence it. `@ts-ignore` and `@ts-nocheck
 refused. Where an error is truly expected (a test that passes a wrong type on purpose, a wrong
 upstream type), write `// @ts-expect-error <why>`: `tsc` fails it once the error is gone, and
 a bare `@ts-expect-error` is refused. Never exclude the file or turn the rule off to pass.
+
+TODO comment: do the work now and delete the comment, or open an issue and put its number or
+link on the same line: `// TODO(#123): retry on timeout`. Never invent a reference, reword the
+tag (`ToDo`, `NOTE`) or move the reference to the next line to pass.
 
 gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
 tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a

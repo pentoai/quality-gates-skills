@@ -82,6 +82,15 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Agents leave `TODO: handle errors` stubs nobody tracks. A TODO, FIXME, XXX or HACK
+      # comment must name its issue on the same line (`#123` or a link); tests are checked too.
+      - id: todo-check
+        name: todo check (TODO, FIXME, XXX, HACK need an issue reference)
+        entry: uv run python scripts/check_todos.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: vulture
         name: vulture (dead code)
         entry: uv run vulture

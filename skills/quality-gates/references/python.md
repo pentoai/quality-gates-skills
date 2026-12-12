@@ -26,6 +26,7 @@ system Node when there is one and downloads one otherwise).
 | `scripts/check_file_length.py` | `scripts/check_file_length.py` | nothing |
 | `scripts/check_thresholds.py` | `scripts/check_thresholds.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
+| `scripts/check_todos.py` | `scripts/check_todos.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
 
@@ -212,6 +213,33 @@ TypeScript skip is always unexplained, while a pytest marker carries its reason 
 read. pytest has no `.only`: focusing is a command-line choice (`-k`, a path), so nothing can
 be left focused in a commit.
 
+## TODO comments
+
+Agents leave `# TODO: handle errors` stubs that nobody tracks. The `todo-check` hook runs
+`uv run python scripts/check_todos.py`, which refuses a comment that contains `TODO`, `FIXME`,
+`XXX` or `HACK` (upper case, as a whole word) unless the same line names the issue that tracks
+it: `#` followed by a number (`# TODO(#123): retry on timeout`) or an `http://` or `https://`
+link (`# FIXME https://github.com/org/repo/issues/9`). A reference on the next line does not
+count. `verify.yml` runs it in the pre-commit step and again as a named `todo check` step.
+
+It reads the Python files git knows (`.py`, `.pyi`), test files included, and skips the same
+generated and build paths as the file-length gate: `.agents`, `.claude`, `_generated`,
+`generated`, `migrations`, `.venv`, `build`, `dist` and protobuf stubs (`*_pb2.py`,
+`*_pb2.pyi`, `*_pb2_grpc.py`). It reads `#` comments with `tokenize`, so a tag in a string or
+docstring does not count. A file `tokenize` rejects (a syntax error) does not stop the run: it
+gets a warning on stderr and is checked line by line from each `#` on, so it cannot hide a
+comment; a file that cannot be opened is skipped with a warning. For each offence it prints
+`path:line` and the comment on stderr (`src/your_package/a.py:12: # TODO: handle errors`),
+then exits 1; it exits 2 when git cannot be read. It has no config, baseline or exclude list.
+
+Ruff's `TD` and `FIX` rules are not used: `TD003` looks for the issue link on the line after
+the TODO and rejects `FIXME` and `XXX` outright, so the Python and TypeScript templates would
+accept different comments. Both ship a script with the same behaviour instead. With the
+project in a subdirectory, the hook runs as
+`uv run --directory backend python scripts/check_todos.py`. On an existing codebase, list the
+comments with `uv run python scripts/check_todos.py`, then link each one to an issue or do the
+work and delete the comment.
+
 ## File length
 
 The `file-length` hook runs `uv run python scripts/check_file_length.py`, which fails when a
@@ -329,8 +357,8 @@ With the project in `backend/`:
   `files: ^backend/`. `--project` keeps the root as the working directory, so the staged paths
   pre-commit passes still resolve, and Ruff finds `backend/pyproject.toml` from each file.
 - Repo-wide hooks: `entry: uv run --directory backend mypy` (and the same for pytest,
-  complexipy, vulture, deptry, `python scripts/check_test_skips.py` and
-  `python scripts/check_file_length.py`), so each tool runs
+  complexipy, vulture, deptry, `python scripts/check_test_skips.py`,
+  `python scripts/check_todos.py` and `python scripts/check_file_length.py`), so each tool runs
   inside the project and reads its config.
 - When a root `package.json` uses husky, `.husky/pre-commit` ends with
   `uv run --project backend pre-commit run`, and `pre-commit install` is not run. The root

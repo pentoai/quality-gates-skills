@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -24,6 +24,7 @@ secret, never lands.
 | Focused tests | Biome `noFocusedTests` (`.only`) | (n/a: pytest has no `.only`) | 0 findings |
 | Skipped tests | Biome `noSkippedTests` (every skip) | `scripts/check_test_skips.py` (`skip`, `skipif`, `xfail` without `reason=`) | 0 findings |
 | Suppressions | Biome `noTsIgnore` (`@ts-ignore` refused); `pnpm metrics:ts-directives` (`scripts/ts-directives.ts`: `@ts-nocheck` refused, `@ts-expect-error` needs a description) | Ruff `PGH004` (bare `# noqa`), `PGH003` (bare `# type: ignore`), `RUF100` (unused `noqa`); `# noqa: E722` and `# type: ignore[attr-defined]` accepted | 0 findings |
+| TODO comments | `pnpm metrics:todo-check` (`scripts/todo-check.ts`, in `metrics:check`) | `scripts/check_todos.py` (the `todo-check` hook) | 0 `TODO`, `FIXME`, `XXX` or `HACK` comments without `#123` or an `http(s)://` link on the same line; test files are checked |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
 | File length | `pnpm metrics:file-length` (`scripts/file-length.ts`, `file-length.json`) | `scripts/check_file_length.py` (`file-length.toml`, the `file-length` hook) | 400 lines per file |
 | Duplication | jscpd | jscpd | 5%, plus new clones on PRs (warning) |
@@ -234,8 +235,10 @@ duplicated logic, delete dead code, and add tests for changed logic. Make a fail
 or delete it; never skip it or leave `.only` behind. Never silence a gate with a bare
 `# noqa`, a bare `# type: ignore`, `@ts-ignore` or `@ts-nocheck`: a suppression that must
 stay names its rule (`# noqa: E722`, `# type: ignore[attr-defined]`) or says why
-(`// @ts-expect-error <description>`). Raise a threshold only when
-the user asks, in its own commit, with the reason.
+(`// @ts-expect-error <description>`). Never leave an untracked TODO: a `TODO`, `FIXME`,
+`XXX` or `HACK` comment, tests included, names its issue on the same line as `#123` or an
+`http(s)://` link (`TODO(#123): retry`), or the work is done and the comment deleted. Raise a
+threshold only when the user asks, in its own commit, with the reason.
 
 A pull request also needs 80% of the lines it changes covered (the `Diff coverage` step, CI
 only): a total above the floor does not let new code go untested. Add tests for the lines it

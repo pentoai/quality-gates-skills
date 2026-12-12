@@ -34,6 +34,7 @@ TypeScript:
 | knip | `pnpm lint:unused` | each finding |
 | Focused and skipped tests | `pnpm exec biome lint --only=suspicious/noFocusedTests --only=suspicious/noSkippedTests --max-diagnostics=none` | each finding |
 | Suppressions | `pnpm exec biome lint --only=suspicious/noTsIgnore --max-diagnostics=none` and `node scripts/ts-directives.ts` | each finding and each `path:line` |
+| TODO comments | `node scripts/todo-check.ts` | each `path:line` it lists |
 | dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
 | tsc strict flags | `pnpm typecheck` after each added flag | error count per flag |
 | gitleaks | `gitleaks git --redact --verbose` (the whole history) | each finding's `RuleID`, `File` and `Fingerprint` |
@@ -51,6 +52,7 @@ Python:
 | File length | `uv run python scripts/check_file_length.py --json` | the first entry's `lines` (files are sorted longest first) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` | each `file:line` it lists |
 | Suppressions | `uv run ruff check --select PGH003,PGH004,RUF100 --no-fix --exit-zero --output-format concise` | each `file:line` and its code |
+| TODO comments | `uv run python scripts/check_todos.py` | each `path:line` it lists |
 | vulture | `uv run vulture` | each finding |
 | deptry | `uv run deptry .` | each finding |
 | import-linter | `uv run lint-imports` | the "broken" count and each contract name |
@@ -210,6 +212,7 @@ with the reason (§3 and §4 above).
 | Focused tests | Biome `lint/suspicious/noFocusedTests`: `Don't focus the test.` on an `it.only`, `describe.only` or `test.only`, so the rest of the suite stopped running | Remove `.only` and run the whole suite; fix what the other tests now report | A `biome-ignore` comment, turning the rule off, or moving the other tests out of the suite |
 | Skipped tests | Biome `lint/suspicious/noSkippedTests`: `Don't disable tests.` on an `it.skip`, `describe.skip` or `xit`; or `check_test_skips.py`: `tests/test_x.py:6: pytest.mark.skip has no reason=` (also `skipif`, `xfail`, `pytest.skip()`) | Make the test pass or delete it, never skip it. In Python only, a skip about the environment (a platform, an optional dependency) or a tracked bug stays, with `reason=` saying so | Skipping a failing test to land a change, a vague `reason="flaky"`, commenting the test out, a new `biome-ignore` comment, or removing the rule or the `test-skips` hook |
 | Suppressions | Ruff `PGH004` `Use specific rule codes when using noqa`, `PGH003` `Use specific rule codes when ignoring type issues` or `RUF100` `Unused noqa directive`; Biome `lint/suspicious/noTsIgnore`; or `ts-directives: src/a.ts:4: @ts-expect-error has no description` (also `@ts-nocheck`) | Fix the finding the suppression hid. One that must stay names its rule and says why: `# noqa: E722  <why>`, `# type: ignore[attr-defined]  # <why>`, `// @ts-expect-error <why>`; delete an unused `noqa`. An adopting repo fixes or codes each existing bare suppression (list them with §2) before it commits the rules | Excluding files (`per-file-ignores`, `extend-exclude`, Biome `includes`) or removing `PGH003`, `PGH004`, `RUF100`, `noTsIgnore` or `metrics:ts-directives`; a description that says nothing (`// @ts-expect-error fix`) |
+| TODO comments | `todo-check: 1 comment(s) without an issue reference:` then `src/billing.ts:12: // TODO: handle errors` for each `TODO`, `FIXME`, `XXX` or `HACK` comment with no `#123` or `http(s)://` link on its line (test files included) | Do the work and delete the comment, or open an issue and put its reference on the same line: `TODO(#123): retry on timeout`. An adopting repo links each existing TODO to an issue or removes it before it commits the gate: there is no baseline file and no excluded path | A fake reference (`#0`, `#1`, a link to nothing), rewording the tag (`ToDo`, `T0D0`, `NOTE`) to slip past, moving the reference to another line, adding a baseline or an exclude list, or removing `metrics:todo-check` or the `todo-check` hook |
 | File maintainability | A file's FTA score is above `score_cap` | Split the file by responsibility | Raising `score_cap` or adding the file to `exclude_filenames` |
 | File length | `file-length: 1 file(s) over the limit of 400 lines:` then `src/billing.ts: 431 lines (limit 400)` for each file | Split the file by responsibility: move each cohesive group of functions or classes into its own module and import it back | Raising `maxLines` / `max-lines`, adding the file or its folder to `exclude`, narrowing `include`, or joining lines to get under the limit |
 | Duplication | jscpd finds clones above the threshold | Extract the shared logic once | Raising `threshold` or wrapping the clone in `jscpd:ignore` |
