@@ -13,8 +13,8 @@ gitleaks git --pre-commit --staged --redact --verbose --no-banner
 pnpm exec lint-staged
 pnpm typecheck
 pnpm test
-# FTA, jscpd, cccc and file length: maintainability, duplication, per-function complexity and
-# lines per file.
+# FTA, jscpd, cccc, file length and TS directives: maintainability, duplication, per-function
+# complexity, lines per file, and no `@ts-nocheck` or undescribed `@ts-expect-error`.
 pnpm metrics:check
 # dependency-cruiser: circular imports and layer violations.
 pnpm metrics:deps

@@ -136,6 +136,25 @@ comment above the step, one line per ID:
 
 `pnpm pins` reports when pip-audit has a newer release.
 
+## Suppressions
+
+An agent that cannot fix a finding is tempted to silence it. The template selects three Ruff
+rules so that every suppression names what it silences:
+
+- `PGH004` refuses a bare `# noqa`: it silences every rule on the line, including ones that
+  start firing later. `# noqa: E722  <why>` is accepted.
+- `PGH003` refuses a bare `# type: ignore`: it hides every mypy error on the line.
+  `# type: ignore[attr-defined]  # <why>` is accepted.
+- `RUF100` refuses a `# noqa` that suppresses nothing, because the finding is gone or the
+  rule is not enabled (`# noqa: E501` with `E501` off). The `ruff-check` hook runs
+  `--fix --show-fixes`, so it deletes the comment, names `RUF100`, and the commit is refused
+  until the fixed file is staged again.
+
+mypy's `strict` already turns on `warn_unused_ignores`, so an unused `# type: ignore[code]`
+fails mypy. On an existing codebase, list the bare and unused suppressions with
+`references/calibration.md` §2, then fix or code each one; do not add the files to
+`per-file-ignores` or `extend-exclude`, or drop the codes from `extend-select`.
+
 ## Skipped tests
 
 The `test-skips` hook runs `scripts/check_test_skips.py`, which reads every file under
@@ -239,7 +258,7 @@ and to Ruff's `per-file-ignores` (`"vulture_whitelist.py" = ["B018", "F821"]`).
 pre-commit reads `.pre-commit-config.yaml` from the repo root and runs each hook from the root.
 With the project in `backend/`:
 
-- Ruff hooks: `entry: uv run --project backend ruff check --fix` (and `ruff format`) plus
+- Ruff hooks: `entry: uv run --project backend ruff check --fix --show-fixes` (and `ruff format`) plus
   `files: ^backend/`. `--project` keeps the root as the working directory, so the staged paths
   pre-commit passes still resolve, and Ruff finds `backend/pyproject.toml` from each file.
 - Repo-wide hooks: `entry: uv run --directory backend mypy` (and the same for pytest,

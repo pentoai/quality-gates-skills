@@ -231,6 +231,37 @@ it.only("greet names the person", () => {
 });'
 TS_SKIPPED="${TS_FOCUSED/it.only/it.skip}"
 
+# Type-checker suppressions: `@ts-ignore` is refused by Biome (noTsIgnore, with its fix off so
+# lint-staged cannot rewrite it), `@ts-nocheck` and a bare `@ts-expect-error` by
+# scripts/ts-directives.ts in `metrics:check`, which names path:line. A described
+# `@ts-expect-error` commits. Each case is a test file, so coverage has no say.
+TS_EXPECT_REASON="the test proves a string survives where the type says number"
+TS_DIRECTIVE_OK="import { expect, it } from \"vitest\";
+
+it(\"keeps the runtime value under a wrong type\", () => {
+	// @ts-expect-error $TS_EXPECT_REASON
+	const width: number = \"wide\";
+	expect(width).toBe(\"wide\");
+});"
+TS_IGNORE="${TS_DIRECTIVE_OK/@ts-expect-error $TS_EXPECT_REASON/@ts-ignore}"
+TS_EXPECT_BARE="${TS_DIRECTIVE_OK/@ts-expect-error $TS_EXPECT_REASON/@ts-expect-error}"
+TS_NOCHECK="// @ts-nocheck
+${TS_DIRECTIVE_OK/	\/\/ @ts-expect-error $TS_EXPECT_REASON
+/}"
+assert_ts_directives() { # <repo>
+	local repo="$1"
+	assert_bad_commit_refused "$repo" src/lib/ignored.test.ts "$TS_IGNORE" noTsIgnore
+	assert_bad_commit_refused "$repo" src/lib/nocheck.test.ts "$TS_NOCHECK" \
+		"src/lib/nocheck.test.ts:1: @ts-nocheck"
+	assert_bad_commit_refused "$repo" src/lib/expect-bare.test.ts "$TS_EXPECT_BARE" \
+		"src/lib/expect-bare.test.ts:4: @ts-expect-error has no description"
+	cd "$repo"
+	printf '%s\n' "$TS_DIRECTIVE_OK" > src/lib/directives.test.ts
+	git add src/lib/directives.test.ts
+	git commit -q -m "Add a described @ts-expect-error" || fail "the described @ts-expect-error was refused"
+	echo "accepted as expected: @ts-expect-error with a description"
+}
+
 # Python skips (scripts/check_test_skips.py, the test-skips hook): a bare
 # `@pytest.mark.skip` is refused, the same test with `reason=` commits.
 assert_py_skips() { # <repo>
@@ -242,6 +273,26 @@ assert_py_skips() { # <repo>
 	git add tests/test_skipped.py
 	git commit -q -m "Skip a test with a reason" || fail "the skip with reason= was refused"
 	echo "accepted as expected: @pytest.mark.skip with reason="
+}
+
+# Suppressions (PGH003, PGH004, RUF100 in pyproject-fragment.toml): a bare `# noqa`, a bare
+# `# type: ignore` and an unused `# noqa: E501` are each refused at commit with the rule named
+# (`ruff check --fix --show-fixes` names RUF100 when it removes the unused one), and the code
+# must be in the template's extend-select. A test file with `# noqa: E722  reason` and
+# `# type: ignore[attr-defined]`, both suppressing a real finding, commits.
+assert_py_suppressions() { # <repo>
+	local repo="$1" file code
+	for pair in noqa_bare.py:PGH004 type_ignore_bare.py:PGH003 noqa_unused.py:RUF100; do
+		file="${pair%%:*}" code="${pair##*:}"
+		assert_selected "$repo" "$code"
+		assert_bad_commit_refused "$repo" "src/demo_app/$file" \
+			"$(cat "$PY_VIOLATIONS_DIR/suppressions/$file")" "$code"
+	done
+	cd "$repo"
+	cp "$PY_VIOLATIONS_DIR/suppressions/test_coded_suppressions.py" tests/
+	git add tests/test_coded_suppressions.py
+	git commit -q -m "Suppress with rule codes and a reason" || fail "the coded suppressions were refused"
+	echo "accepted as expected: # noqa: E722 with a reason and # type: ignore[attr-defined]"
 }
 
 commit_clean() { # <repo>: a good commit must pass the hooks
@@ -332,6 +383,17 @@ assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
 	git clean -fdq src
 }
 
+# The applied pyproject.toml lists <rule code> in [tool.ruff.lint] extend-select.
+assert_selected() { # <repo> <rule code>
+	cd "$1"
+	python3 -I - "$2" <<'PY' || fail "$2 is not in [tool.ruff.lint] extend-select of the applied template"
+import sys, tomllib
+with open("pyproject.toml", "rb") as f:
+    selected = tomllib.load(f)["tool"]["ruff"]["lint"]["extend-select"]
+sys.exit(0 if sys.argv[1] in selected else 1)
+PY
+}
+
 # Anti-slop rules. Ruff's defaults and other selectors can already fire E722 and friends, so a
 # refusal alone does not prove the template selects the code. Each bad file must therefore pass
 # three checks: the code is in the project's `extend-select` (read from the applied
@@ -340,13 +402,7 @@ assert_py_boundary_refused() { # <repo> <contract name> <fixture dir> <layers>
 # the first check.
 assert_slop_refused() { # <repo> <fixture file> <rule code>
 	local repo="$1" file="$2" code="$3"
-	cd "$repo"
-	python3 -I - "$code" <<'PY' || fail "$code is not in [tool.ruff.lint] extend-select of the applied template"
-import sys, tomllib
-with open("pyproject.toml", "rb") as f:
-    selected = tomllib.load(f)["tool"]["ruff"]["lint"]["extend-select"]
-sys.exit(0 if sys.argv[1] in selected else 1)
-PY
+	assert_selected "$repo" "$code"
 	cp "$PY_VIOLATIONS_DIR/slop/$file" "src/demo_app/$file"
 	if uv run ruff check --isolated --no-fix --select "$code" "src/demo_app/$file" > "$WORK/slop.log" 2>&1; then
 		cat "$WORK/slop.log"
@@ -409,6 +465,8 @@ test_typescript() {
 	step "typescript: a committed it.only and it.skip are refused"
 	assert_bad_commit_refused "$repo" src/lib/focused.test.ts "$TS_FOCUSED" noFocusedTests
 	assert_bad_commit_refused "$repo" src/lib/skipped.test.ts "$TS_SKIPPED" noSkippedTests
+	step "typescript: @ts-ignore, @ts-nocheck and a bare @ts-expect-error are refused, a described one commits"
+	assert_ts_directives "$repo"
 	step "typescript: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"
@@ -444,6 +502,8 @@ test_python() {
 	assert_file_length "$repo" file-length.toml src/demo_app/long.py "#"
 	step "python: a skip without reason= is refused, one with reason= commits"
 	assert_py_skips "$repo"
+	step "python: bare and unused suppressions are refused, coded ones commit"
+	assert_py_suppressions "$repo"
 	step "python: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"

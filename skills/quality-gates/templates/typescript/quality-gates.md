@@ -9,6 +9,7 @@ say a change is done.
 | Secrets | gitleaks (pinned in `.husky/pre-commit`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `pnpm lint` (Biome; `pnpm lint:fix` writes fixes) | any Biome error |
 | Focused and skipped tests | `pnpm lint` (Biome `noFocusedTests`, `noSkippedTests`) | a test has `.only`, `.skip`, `.fixme`, `xit` or `xdescribe` |
+| Suppressions | `pnpm lint` (Biome `noTsIgnore`) and `pnpm metrics:ts-directives` (in `metrics:check`) | a `@ts-ignore` or `@ts-nocheck`, or a `@ts-expect-error` with no description; it prints `path:line` |
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
@@ -41,6 +42,11 @@ runner drop the rest of the suite; a skipped test silently stops testing. TypeSc
 every skip because `it.skip` cannot carry a reason; the Python template accepts a skip only
 with `reason=`, which pytest prints. For a test that cannot run on some platform, use
 `it.skipIf(<real runtime condition>)`.
+
+Suppression: fix the type error, never silence it. `@ts-ignore` and `@ts-nocheck` are
+refused. Where an error is truly expected (a test that passes a wrong type on purpose, a wrong
+upstream type), write `// @ts-expect-error <why>`: `tsc` fails it once the error is gone, and
+a bare `@ts-expect-error` is refused. Never exclude the file or turn the rule off to pass.
 
 gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
 tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a
