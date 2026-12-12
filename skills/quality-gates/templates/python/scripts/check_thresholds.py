@@ -13,9 +13,11 @@ Usage: python scripts/check_thresholds.py --base <ref> [--allow-loosen]
 | `pyproject.toml`   | `[tool.coverage.report] fail_under`                | floor     |
 | `pyproject.toml`   | `[tool.vulture] min_confidence`                    | cap       |
 | `file-length.toml` | `max-lines`                                        | cap       |
+| `.github/workflows/verify.yml` | `diff-cover` `--fail-under` (as `diff-cover.fail-under`) | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code:
-it is a cap, not a floor.
+it is a cap, not a floor. verify.yml is read as text: the floor is the `--fail-under` of
+its first diff-cover command.
 
 A cap may only go down and a floor only up; an equal or stricter value passes. A loosened
 value, or a key on the base that is gone from the working tree, prints `file key: base ->
@@ -25,6 +27,7 @@ config that cannot be parsed, or a base ref that cannot be read, exits 1: never 
 change as a GitHub `::warning::` and exits 0.
 """
 
+import re
 import subprocess
 import sys
 import tomllib
@@ -32,6 +35,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 Direction = Literal["cap", "floor"]
+WORKFLOW = ".github/workflows/verify.yml"
 
 
 class Threshold(NamedTuple):
@@ -47,7 +51,12 @@ THRESHOLDS = [
     Threshold("pyproject.toml", "tool.coverage.report", "fail_under", "floor"),
     Threshold("pyproject.toml", "tool.vulture", "min_confidence", "cap"),
     Threshold("file-length.toml", "", "max-lines", "cap"),
+    Threshold(WORKFLOW, "diff-cover", "fail-under", "floor"),
 ]
+
+DIFF_COVER = re.compile(
+    r"""\bdiff-cover\b[^\n]*?--fail-under(?:=|\s+)["']?([^\s"';]*)"""
+)
 
 
 class CheckError(Exception):
@@ -81,7 +90,20 @@ def at_base(base: str, file: str) -> str | None:
     return shown.stdout
 
 
+def diff_cover_floor(text: str) -> dict[str, object]:
+    """The `--fail-under` of the diff-cover command, `\\` continuations joined."""
+    found = DIFF_COVER.search(re.sub(r"\\\r?\n", " ", text))
+    if not found:
+        return {}
+    try:
+        return {"diff-cover": {"fail-under": float(found[1])}}
+    except ValueError:
+        return {"diff-cover": {"fail-under": found[1]}}  # value_of: not a number
+
+
 def parse(file: str, text: str, side: str) -> dict[str, object]:
+    if file == WORKFLOW:
+        return diff_cover_floor(text)
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:

@@ -9,7 +9,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { auditProblems, thresholdProblems } from "./validate-templates.ts";
+import {
+	auditProblems,
+	diffCoverProblems,
+	thresholdProblems,
+} from "./validate-templates.ts";
 
 const templates = resolve(
 	import.meta.dirname,
@@ -132,3 +136,119 @@ for (const [lang, workflow] of [
 		assert.match(problems[0] ?? "", /types miss labeled, unlabeled/);
 	});
 }
+
+/** Drop the step named "Diff coverage" and the comment lines just above it. */
+function dropDiffCoverStep(workflow: string): string {
+	return workflow.replace(
+		/(?:^ {6}#.*\n)*^ {6}- name: Diff coverage\n(?:^ {8,}.*\n)+/m,
+		"",
+	);
+}
+
+test("diff coverage: passes on the shipped templates", () => {
+	assert.deepEqual(diffCoverProblems(templates), []);
+});
+
+for (const [lang, workflow] of [
+	["TypeScript", tsWorkflow],
+	["Python", pyWorkflow],
+] as const) {
+	test(`diff coverage: fails when the ${lang} verify.yml has no diff coverage step`, () => {
+		const problems = check(
+			{ [workflow]: dropDiffCoverStep },
+			diffCoverProblems,
+		);
+		assert.equal(problems.length, 1, problems.join("\n"));
+		assert.match(problems[0] ?? "", /verify\.yml: no diff coverage step/);
+	});
+
+	test(`diff coverage: fails when the ${lang} step also runs on push`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace(/(- name: Diff coverage\n) {8}if: .*\n/, "$1"),
+			},
+			diffCoverProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${workflow}: the diff coverage step must run on pull_request only`,
+		]);
+	});
+
+	test(`diff coverage: fails when the ${lang} diff-cover is not pinned`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace(/--from diff-cover==[\d.]+ /, "--from diff-cover "),
+			},
+			diffCoverProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0] ?? "", /no diff coverage step/);
+	});
+}
+
+test("diff coverage: fails when the step runs before the tests", () => {
+	const problems = check(
+		{
+			[pyWorkflow]: (text) => {
+				const step =
+					/(?:^ {6}#.*\n)*^ {6}- name: Diff coverage\n(?:^ {8,}.*\n)+/m.exec(
+						text,
+					)?.[0];
+				assert.ok(step);
+				return dropDiffCoverStep(text).replace(
+					"      - name: pre-commit\n",
+					`${step}\n      - name: pre-commit\n`,
+				);
+			},
+		},
+		diffCoverProblems,
+	);
+	assert.deepEqual(problems, [
+		`<t>/${pyWorkflow}: the diff coverage step must come after the tests that write coverage.xml`,
+	]);
+});
+
+test("diff coverage: fails without a message for a missing report", () => {
+	const problems = check(
+		{
+			[tsWorkflow]: (text) =>
+				text.replace(
+					/^ +if \[ ! -f coverage\/lcov\.info \]; then\n.*\n.*\n.*fi\n/m,
+					"",
+				),
+		},
+		diffCoverProblems,
+	);
+	assert.deepEqual(problems, [
+		`<t>/${tsWorkflow}: the diff coverage step does not fail with a message when coverage/lcov.info is missing`,
+	]);
+});
+
+test("diff coverage: the TypeScript workflow needs a SHA-pinned setup-uv", () => {
+	const problems = check(
+		{
+			[tsWorkflow]: (text) =>
+				text.replace(
+					/astral-sh\/setup-uv@[0-9a-f]{40}/,
+					"astral-sh/setup-uv@v10",
+				),
+		},
+		diffCoverProblems,
+	);
+	assert.deepEqual(problems, [
+		`<t>/${tsWorkflow}: no SHA-pinned astral-sh/setup-uv step before the diff coverage step`,
+	]);
+});
+
+test("diff coverage: fails when a hook runs diff-cover", () => {
+	const hook = "typescript/husky/pre-commit";
+	const problems = check(
+		{ [hook]: (text) => `${text}uvx diff-cover coverage/lcov.info\n` },
+		diffCoverProblems,
+	);
+	assert.deepEqual(problems, [
+		`<t>/${hook}: runs diff-cover; it belongs in verify.yml only (a commit has no pull request base)`,
+	]);
+});

@@ -3,6 +3,31 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.12.0] - 2026-12-12
+
+- Both templates: CI fails a pull request whose changed lines are under-covered, even when the
+  total stays above the coverage floor. `verify.yml` runs a `Diff coverage` step on pull
+  requests only, after the tests: `uvx --from diff-cover==12.0.0 diff-cover <report>
+  --compare-branch="origin/$BASE_REF" --fail-under=80`. TypeScript reads
+  `coverage/lcov.info` (`vitest.config.ts` adds the `lcov` reporter) and installs uv with a
+  SHA-pinned `astral-sh/setup-uv` step; Python reads `coverage.xml` (the pytest addopts add
+  `--cov-report=xml`, and `coverage.xml` goes in `.gitignore`). The existing reporters,
+  including the terminal report, stay. The log lists each under-covered file with its missing
+  lines; a missing report fails the step with `::error::<report> is missing`; files excluded
+  from coverage are skipped, so a pull request that changes no covered file passes. CI only,
+  never a hook. Lower 80 only when the repo owner asks.
+- The threshold check reads the diff-cover `--fail-under` in `verify.yml` as a floor
+  (`diff-cover.fail-under`): lowering it, or dropping the step, needs the `loosen-threshold`
+  label.
+- `pnpm pins` reports the diff-cover pin (PyPI). `validate-templates` fails when a
+  `verify.yml` has no pinned diff-cover step on pull requests after the tests, no
+  missing-report message, or (TypeScript) no SHA-pinned setup-uv before it, or when a hook
+  runs diff-cover. `pnpm consistency` checks the 80 default in both `verify.yml` files,
+  SKILL.md, README.md and `calibration.md`, and the diff-cover version in every doc. The
+  fixtures prove that under-covered changed lines and a missing report fail and that a change
+  to no covered file passes. The references, SKILL.md, README, both `quality-gates.md` and
+  `calibration.md` (measure, threshold and remediation rows) describe the gate.
+
 ## [0.11.0] - 2026-12-12
 
 - Both templates: CI fails a pull request that loosens a quality-gate threshold.

@@ -14,6 +14,9 @@
  * | `biome.json`       | `noExcessiveLinesPerFunction` `maxLines`                  | cap       |
  * | `vitest.config.ts` | `coverage.thresholds` `lines`, `functions`, `branches`,   | floor     |
  * |                    | `statements`, at the top level or under a glob            |           |
+ * | `.github/workflows/verify.yml` | `diff-cover` `--fail-under` (as `diff-cover.fail-under`) | floor |
+ *
+ * verify.yml is read as text: the floor is the `--fail-under` of its first diff-cover command.
  *
  * A cap may only go down and a floor only up; an equal or stricter value passes. A loosened
  * value, or a key on the base that is gone from the working tree, prints `file key: base ->
@@ -132,6 +135,15 @@ function vitestThresholds(text: string): Values {
 	throw new CheckError("unclosed thresholds block");
 }
 
+/** The `--fail-under` of the diff-cover command in verify.yml (`\` continuations joined). */
+function diffCoverFloor(text: string): Values {
+	const raw = DIFF_COVER.exec(text.replace(/\\\r?\n/g, " "))?.[1];
+	const values: Values = new Map();
+	numberAt(values, "diff-cover.fail-under", raw && toNumber(raw));
+	return values;
+}
+
+const DIFF_COVER = /\bdiff-cover\b.*?--fail-under[= ]+["']?([^\s"';]*)/;
 const BIOME = "linter.rules.complexity";
 
 const CONFIGS: Config[] = [
@@ -159,6 +171,11 @@ const CONFIGS: Config[] = [
 		}),
 	},
 	{ file: "vitest.config.ts", direction: "floor", read: vitestThresholds },
+	{
+		file: ".github/workflows/verify.yml",
+		direction: "floor",
+		read: diffCoverFloor,
+	},
 ];
 
 function git(args: string[]) {

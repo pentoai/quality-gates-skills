@@ -14,14 +14,19 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 
 const templateDir = join(
 	import.meta.dirname,
 	"../skills/quality-gates/templates/python",
 );
+const WORKFLOW = ".github/workflows/verify.yml";
 const TEMPLATE: Record<string, string> = {
+	[WORKFLOW]: readFileSync(
+		join(templateDir, "github/workflows/verify.yml"),
+		"utf8",
+	),
 	"pyproject.toml": readFileSync(
 		join(templateDir, "pyproject-fragment.toml"),
 		"utf8",
@@ -54,11 +59,15 @@ function repo(base: Record<string, string> = TEMPLATE): string {
 		join(templateDir, "scripts/check_thresholds.py"),
 		join(root, "scripts/check_thresholds.py"),
 	);
-	for (const [file, text] of Object.entries(base))
-		writeFileSync(join(root, file), text);
+	for (const [file, text] of Object.entries(base)) write(root, file, text);
 	git(root, "add", "-A");
 	git(root, "commit", "-q", "-m", "base");
 	return root;
+}
+
+function write(root: string, file: string, text: string): void {
+	mkdirSync(dirname(join(root, file)), { recursive: true });
+	writeFileSync(join(root, file), text);
 }
 
 function edit(root: string, file: string, change: (text: string) => string) {
@@ -109,6 +118,12 @@ describe("loosened thresholds fail", () => {
 			"max-lines = 401",
 			"file-length.toml max-lines: 400 -> 401",
 		],
+		[
+			WORKFLOW,
+			"--fail-under=80",
+			"--fail-under=79.5",
+			`${WORKFLOW} diff-cover.fail-under: 80 -> 79.5`,
+		],
 	];
 	for (const [file, from, to, line] of cases) {
 		test(line, () => {
@@ -141,6 +156,9 @@ describe("tightened or unchanged thresholds pass", () => {
 		edit(root, "file-length.toml", (text) =>
 			text.replace("max-lines = 400", "max-lines = 287  # target 250"),
 		);
+		edit(root, WORKFLOW, (text) =>
+			text.replace("--fail-under=80", "--fail-under 95"),
+		);
 		const result = run(root);
 		assert.equal(result.status, 0, result.stdout + result.stderr);
 	});
@@ -157,6 +175,19 @@ describe("removed keys fail", () => {
 		assert.equal(
 			result.stdout.trim(),
 			"pyproject.toml tool.coverage.report.fail_under: 85 -> (removed)",
+		);
+	});
+
+	test("the diff coverage step dropped from verify.yml", () => {
+		const root = repo();
+		edit(root, WORKFLOW, (text) =>
+			text.replace(/^ *uvx --from diff-cover.*\n/m, ""),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover.fail-under: 80 -> (removed)`,
 		);
 	});
 
@@ -194,6 +225,16 @@ describe("unparseable configs fail", () => {
 		assert.match(result.stderr, /file-length\.toml: unparseable/);
 	});
 
+	test("a diff-cover floor read from a variable", () => {
+		const root = repo();
+		edit(root, WORKFLOW, (text) =>
+			text.replace("--fail-under=80", '--fail-under="$FLOOR"'),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /verify\.yml: unparseable \(working tree/);
+	});
+
 	test("a config that was broken on the base", () => {
 		const root = repo({ "file-length.toml": "max-lines = = 400\n" });
 		writeFileSync(join(root, "file-length.toml"), "max-lines = 400\n");
@@ -207,7 +248,7 @@ describe("first adoption and the base ref", () => {
 	test("a config missing on the base passes with a notice", () => {
 		const root = repo({ "README.md": "x\n" });
 		for (const [file, text] of Object.entries(TEMPLATE))
-			writeFileSync(join(root, file), text);
+			write(root, file, text);
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(

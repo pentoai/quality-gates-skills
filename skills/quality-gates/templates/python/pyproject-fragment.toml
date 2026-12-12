@@ -41,7 +41,8 @@ files = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
+# coverage.xml is for the diff coverage step in verify.yml; the terminal report stays.
+addopts = ["--cov", "--cov-report=term-missing:skip-covered", "--cov-report=xml"]
 
 # Coverage is gated where unit tests are the proof: the logic layers. Files whose only job is
 # to drive an external service are integration surfaces and go in `omit`.

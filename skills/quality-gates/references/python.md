@@ -31,8 +31,8 @@ system Node when there is one and downloads one otherwise).
 
 Then:
 
-- Add `.coverage` and `htmlcov/` to `.gitignore`. Ruff, mypy, pytest and complexipy write
-  their caches with their own `.gitignore`.
+- Add `.coverage`, `htmlcov/` and `coverage.xml` to `.gitignore`. Ruff, mypy, pytest and
+  complexipy write their caches with their own `.gitignore`.
 - Run `uv run pre-commit install` once. Unlike husky, nothing installs the hook on clone, so
   the `quality-gates.md` block tells people and agents to run it after cloning.
 - Install the pinned gitleaks binary (see "Secrets (gitleaks)" below), or every hook run
@@ -136,6 +136,38 @@ comment above the step, one line per ID:
 ```
 
 `pnpm pins` reports when pip-audit has a newer release.
+
+## Diff coverage (CI only)
+
+`fail_under` gates the total, so a change can add untested code as long as the total stays
+above it. On a pull request, the `Diff coverage` step in `verify.yml` gates the lines the
+change adds or edits instead: at least 80% of them must be covered. It runs
+[diff-cover](https://github.com/Bachmann1234/diff_cover), pinned, through `uvx` after the
+pre-commit step:
+
+```sh
+uvx --from diff-cover==12.0.0 diff-cover coverage.xml --compare-branch="origin/$BASE_REF" --fail-under=80
+```
+
+- It reads `coverage.xml`, which `--cov-report=xml` in the pytest `addopts` writes on every
+  pytest run (the pre-commit step runs the pytest hook). Keep the terminal report next to it.
+  A missing report fails the step with `::error::coverage.xml is missing`.
+- It diffs `origin/<base branch>...HEAD`; `fetch-depth: 0` on the checkout fetches the base.
+- Only files in the report count. Files outside `[tool.coverage.run] source`, or in its
+  `omit`, are skipped, so a pull request that changes no covered file passes with
+  `No lines with coverage information in this diff.`
+- On failure it prints `Failure. Coverage is below 80%.` and each file with its uncovered
+  lines: `src/your_package/billing.py (25.0%): Missing lines 5-7`. Add tests that run those
+  lines.
+- CI only, never a hook: a commit has no pull request base to diff against. To reproduce it,
+  run `uv run pytest`, then the command above with `origin/main` in place of
+  `origin/$BASE_REF`.
+- 80 is the default. Lower it only when the repo owner asks, in its own commit with the reason;
+  the threshold check reads `--fail-under` as a floor, so that pull request also needs a
+  person's `loosen-threshold` label. Raising it is always allowed. Keep the number on the
+  diff-cover command line, where the threshold check reads it.
+
+`pnpm pins` reports when diff-cover has a newer release.
 
 ## Suppressions
 
@@ -251,6 +283,7 @@ request that breaks it.
 | `pyproject.toml` | `[tool.coverage.report]` `fail_under` | floor |
 | `pyproject.toml` | `[tool.vulture]` `min_confidence` | cap |
 | `file-length.toml` | `max-lines` | cap |
+| `.github/workflows/verify.yml` | `--fail-under` of the first `diff-cover` command, as `diff-cover.fail-under` | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code: it
 is a cap.
@@ -304,7 +337,9 @@ With the project in `backend/`:
   `.jscpd.json` covers both languages; drop the `jscpd` hook. See "Both languages in one repo"
   in `SKILL.md`.
 - In CI: `working-directory: backend` for `uv sync --locked`, then
-  `uv run --project backend pre-commit run --all-files` from the root.
+  `uv run --project backend pre-commit run --all-files` from the root. The pytest hook then
+  writes `backend/coverage.xml`: give the `Diff coverage` step `working-directory: backend`
+  too.
 
 ## Without uv
 
@@ -361,5 +396,6 @@ a person.
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install uv, `uv sync --locked`,
 `uv run pre-commit run --all-files`, the pip-audit step above, and on pull requests
-`npx jscpd . --baseline-from-ref origin/main --fail-on-new-clones`. Set `GIT_DEPTH: 0`
+`npx jscpd . --baseline-from-ref origin/main --fail-on-new-clones` and the diff-cover command
+above with the target branch in place of `origin/$BASE_REF`. Set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.

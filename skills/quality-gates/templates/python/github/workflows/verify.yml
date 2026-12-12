@@ -24,8 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # jscpd builds its baseline from origin/main, gitleaks scans the new commits and the
-          # threshold check reads the base commit, so the history must be present.
+          # jscpd builds its baseline from origin/main, gitleaks scans the new commits, the
+          # threshold check reads the base commit and diff-cover diffs against origin/<base>, so
+          # the history and the base branch must be present.
           fetch-depth: 0
 
       # gitleaks: the binary is pinned by version and checksum (linux x64). Update both together
@@ -82,6 +83,26 @@ jobs:
       # The same hooks a commit runs, over the whole tree.
       - name: pre-commit
         run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      # Diff coverage: the lines this pull request changes must be at least 80% covered, so new
+      # code cannot hide behind a total that stays above the fail_under floor. diff-cover reads
+      # coverage.xml (`--cov-report=xml` in the pytest addopts, written by the pytest hook in
+      # the pre-commit step above) and diffs against origin/<base>. Files outside
+      # `[tool.coverage.run] source`, or in its `omit`, are not in the report and are skipped,
+      # so a pull request that changes no covered file passes. On failure it lists each file
+      # with its missing lines. CI only, never a hook: a commit has no pull request base. Lower
+      # 80 only when the repo owner asks, in its own commit; the threshold check reads it as a
+      # floor.
+      - name: Diff coverage
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ ! -f coverage.xml ]; then
+            echo "::error::coverage.xml is missing, so diff coverage cannot run. Keep --cov-report=xml in addopts under [tool.pytest.ini_options]."
+            exit 1
+          fi
+          uvx --from diff-cover==12.0.0 diff-cover coverage.xml --compare-branch="origin/$BASE_REF" --fail-under=80
 
       # Already part of the pre-commit run above; a named step makes a boundary failure easy to
       # find in the log.

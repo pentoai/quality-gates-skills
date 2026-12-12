@@ -12,6 +12,7 @@ say a change is done.
 | Suppressions | `pnpm lint` (Biome `noTsIgnore`) and `pnpm metrics:ts-directives` (in `metrics:check`) | a `@ts-ignore` or `@ts-nocheck`, or a `@ts-expect-error` with no description; it prints `path:line` |
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
+| Diff coverage | diff-cover on `coverage/lcov.info` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
 | File length | `pnpm metrics:file-length` (`file-length.json`: `maxLines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `maxLines`; it prints each path, its line count and the limit |
 | Duplication | `pnpm metrics:jscpd` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -59,6 +60,11 @@ names (for a transitive one, upgrade what pulls it in). Allow-list an advisory o
 fixed version exists, never to land a change: add its GHSA ID to `audit.ignore` in
 `pnpm-workspace.yaml` with the reason in a comment above it. When the step fails because the
 advisory service is unreachable, it is an outage, not a finding: rerun the job.
+
+Diff coverage: add tests that run the lines it lists, even when the total is above the
+floors. Lower `--fail-under=80` only when the repo owner asks, in its own commit; never move a
+file out of `coverage.include` to pass. Reproduce it with `pnpm test`, then `uvx --from
+diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch=origin/main`.
 
 After a change that improved a metric, run `pnpm test`, then `pnpm metrics:ratchet`. It lowers
 the FTA, cccc and file-length limits and raises the coverage floors to what the code measures,

@@ -139,6 +139,35 @@ but is deprecated and goes away in the next major. pnpm 10 and earlier used
 `package.json`; pnpm 11 no longer reads it, so move each entry to `audit.ignore` with its GHSA
 ID. With npm, yarn or bun, see "Package manager" below.
 
+## Diff coverage (CI only)
+
+The floors in `vitest.config.ts` gate the total, so a change can add untested code as long as
+the total stays above them. On a pull request, the `Diff coverage` step in `verify.yml` gates
+the lines the change adds or edits instead: at least 80% of them must be covered. It runs
+[diff-cover](https://github.com/Bachmann1234/diff_cover), pinned, through `uvx` after
+`pnpm verify` (an `astral-sh/setup-uv` step, pinned by SHA, installs uv first):
+
+```sh
+uvx --from diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch="origin/$BASE_REF" --fail-under=80
+```
+
+- It reads `coverage/lcov.info`, which the `lcov` reporter in `vitest.config.ts` writes on
+  `pnpm test`. When merging into an existing config, add `"lcov"` to `coverage.reporter` and
+  keep the reporters already there. A missing report fails the step with
+  `::error::coverage/lcov.info is missing`.
+- It diffs `origin/<base branch>...HEAD`; `fetch-depth: 0` on the checkout fetches the base.
+- Only files in the report count. Files outside `coverage.include`, or in its `exclude` (tests,
+  UI, `EXTERNAL_SERVICE_DRIVERS`), are skipped, so a pull request that changes no covered file
+  passes with `No lines with coverage information in this diff.`
+- On failure it prints `Failure. Coverage is below 80%.` and each file with its uncovered
+  lines: `src/lib/billing.ts (25.0%): Missing lines 5-7`. Add tests that run those lines.
+- CI only, never a hook: a commit has no pull request base to diff against. To reproduce it,
+  run `pnpm test`, then the command above with `origin/main` in place of `origin/$BASE_REF`.
+- 80 is the default. Lower it only when the repo owner asks, in its own commit with the reason;
+  the threshold check reads `--fail-under` as a floor, so that pull request also needs a
+  person's `loosen-threshold` label. Raising it is always allowed. Keep the number on the
+  diff-cover command line, where the threshold check reads it.
+
 ## File length
 
 `pnpm metrics:file-length` runs `scripts/file-length.ts`, which fails when a source file has
@@ -180,6 +209,7 @@ request that breaks it.
 | `biome.json` | `noExcessiveCognitiveComplexity` `maxAllowedComplexity` | cap |
 | `biome.json` | `noExcessiveLinesPerFunction` `maxLines` | cap |
 | `vitest.config.ts` | each `lines`, `functions`, `branches`, `statements` under `coverage.thresholds` | floor |
+| `.github/workflows/verify.yml` | `--fail-under` of the first `diff-cover` command, as `diff-cover.fail-under` | floor |
 
 - Tightening is always allowed: a cap may go down and a floor up. An equal value passes.
 - A raised cap, a lowered floor, or a key (or file) on the base that is gone from the working
@@ -328,7 +358,8 @@ To keep them instead: skip `biome.json`, point `lint`/`lint:fix` at the existing
 
 Ask before replacing it. Vitest runs most Jest suites after swapping `jest.fn` for `vi.fn`
 and the `jest` globals for imports from `vitest`. To keep Jest, point `test` at
-`jest --coverage` and move the coverage floors to `coverageThreshold` in the Jest config.
+`jest --coverage` and move the coverage floors to `coverageThreshold` in the Jest config. Add
+`"lcov"` to `coverageReporters` so `coverage/lcov.info` exists for the `Diff coverage` step.
 
 ## Monorepo
 
@@ -337,6 +368,9 @@ from `.`, and knip understands workspaces natively. Keep one `vitest.config.ts` 
 `test.projects` pointing at each package, or one per package with the root `test` script
 delegating (`pnpm -r test`, `turbo run test`). Run `typecheck` per package (`pnpm -r
 typecheck` or `turbo run typecheck`) because each package has its own `tsconfig.json`.
+With one coverage report per package, pass them all to diff-cover in the `Diff coverage` step
+(`diff-cover packages/a/coverage/lcov.info packages/b/coverage/lcov.info ...`), and give
+each its own `[ ! -f ... ]` check in that step.
 
 ## Hooks too slow
 
@@ -362,5 +396,6 @@ a person.
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install Node from `.nvmrc`,
 frozen install, `verify`, `build`, `pnpm audit --prod --audit-level=high`, and on pull requests `jscpd . --baseline-from-ref origin/main
---fail-on-new-clones`. GitLab CI and others express the same steps; set `GIT_DEPTH: 0`
+--fail-on-new-clones` and the diff-cover command above with the target branch in place of
+`origin/$BASE_REF`. GitLab CI and others express the same steps; set `GIT_DEPTH: 0`
 (GitLab) so `origin/main` exists for the jscpd baseline.

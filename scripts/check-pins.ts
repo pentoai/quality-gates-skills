@@ -6,10 +6,10 @@
  * 1 when a row is outdated or unknown.
  *
  * Covers npm devDependencies in `package-fragment.json`, jscpd, the cccc version, the
- * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml), pip-audit
- * (`pip-audit==x.y.z` in the Python verify.yml, looked up on PyPI) and GitHub Actions pinned
- * by SHA. A gitleaks or pip-audit pin that is not an exact version (a tag such as `latest` or
- * `v8`, or no version) is `unparsed`. Other Python package pins (ruff, mypy, pre-commit revs)
+ * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml), the tools `uvx` runs
+ * in the verify.yml templates (`pip-audit==x.y.z`, `diff-cover==x.y.z`, looked up on PyPI)
+ * and GitHub Actions pinned by SHA. A gitleaks, pip-audit or diff-cover pin that is not an
+ * exact version (a tag such as `latest` or `v8`, or no version) is `unparsed`. Other Python package pins (ruff, mypy, pre-commit revs)
  * are out of scope. For cccc
  * and gitleaks it compares versions only; it does not check the checksum.
  * Set GITHUB_TOKEN to look up actions, cccc and gitleaks without hitting the anonymous rate
@@ -94,11 +94,18 @@ function parseGitleaks(file: string, line: number, text: string): Parsed {
 	};
 }
 
-/** `pip-audit==x.y.z` (`uvx --from`); `pip-audit@latest` or a bare `uvx pip-audit` is unparsed. */
-function parsePipAudit(file: string, line: number, text: string): Parsed {
-	const match = /\bpip-audit==(\d+\.\d+\.\d+)(?![\w.])/.exec(text);
-	if (!match?.[1]) return { file, line, text };
-	return { file, line, name: "pip-audit", kind: "pypi", version: match[1] };
+/** The PyPI tools the verify.yml templates run through `uvx`, pinned with `==`. */
+const UVX_TOOLS = ["pip-audit", "diff-cover"];
+const uvxTool = new RegExp(
+	`\\b(${UVX_TOOLS.join("|")})[=@]|\\buvx\\b.*\\b(${UVX_TOOLS.join("|")})\\b`,
+);
+
+/** `<tool>==x.y.z` (`uvx --from`); `<tool>@latest` or a bare `uvx <tool>` is unparsed. */
+function parseUvxTool(file: string, line: number, text: string): Parsed {
+	const match = /\b([\w-]+)==(\d+\.\d+\.\d+)(?![\w.])/.exec(text);
+	if (!match?.[1] || !match[2] || !UVX_TOOLS.includes(match[1]))
+		return { file, line, text };
+	return { file, line, name: match[1], kind: "pypi", version: match[2] };
 }
 
 function parseDevDependency(file: string, line: number, text: string): Parsed {
@@ -121,8 +128,7 @@ export function parsePins(
 		else if (/jscpd@/.test(text)) parsed = parseJscpd(file, line, text);
 		else if (/\bGITLEAKS_VERSION\b/.test(text))
 			parsed = parseGitleaks(file, line, text);
-		else if (/\bpip-audit[=@]|\buvx\b.*\bpip-audit\b/.test(text))
-			parsed = parsePipAudit(file, line, text);
+		else if (uvxTool.test(text)) parsed = parseUvxTool(file, line, text);
 		else if (basename(file) === "cccc-install.ts")
 			parsed = parseCccc(file, line, text);
 		else if (basename(file) === "package-fragment.json") {

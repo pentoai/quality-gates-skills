@@ -57,7 +57,7 @@ apply_python() { # <repo> <project dir> <package>
 	cd "$proj"
 	uv add --dev ruff mypy pytest pytest-cov complexipy vulture deptry import-linter==2.17 pre-commit
 	{ echo; sed "s/your_package/$pkg/g" "$TPL/python/pyproject-fragment.toml"; } >> pyproject.toml
-	printf '.coverage\nhtmlcov/\n' >> "$repo/.gitignore"
+	printf '.coverage\nhtmlcov/\ncoverage.xml\n' >> "$repo/.gitignore"
 	cp "$TPL/python/.pre-commit-config.yaml" "$repo/"
 	cp "$TPL/python/.jscpd.json" "$repo/"
 	cp "$TPL/python/file-length.toml" .
@@ -462,6 +462,106 @@ assert_thresholds_check() { # <dir> <file> <from> <to> <expected line> <command.
 	git checkout -q -- "$file"
 }
 
+# verify.yml "Diff coverage" (CI only, pull requests): the step's own script, read from the
+# workflow template, runs on a branch against a local `origin` as CI would run it. A change
+# whose lines are under 80% covered fails and names the file with its missing lines, a missing
+# report fails with the step's message, and a change to no covered source file passes.
+diff_cover_script() { # <verify.yml>: prints the `run` of the step named "Diff coverage"
+	NODE_PATH="$ROOT/node_modules" node -e '
+		const { parse } = require("yaml");
+		const doc = parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+		const steps = Object.values(doc.jobs).flatMap((job) => job.steps ?? []);
+		const step = steps.find((s) => s.name === "Diff coverage");
+		if (!step || typeof step.run !== "string") process.exit(1);
+		process.stdout.write(step.run);
+	' "$1"
+}
+run_diff_cover() { # <log>: the step as GitHub Actions runs it (bash -eo pipefail)
+	BASE_REF=main bash --noprofile --norc -eo pipefail "$WORK/diff-cover.sh" > "$1" 2>&1
+}
+DC_TS_SRC='export function double(n: number): number {
+	return n * 2;
+}
+
+export function sign(n: number): string {
+	if (n < 0) {
+		return "negative";
+	}
+	if (n === 0) {
+		return "zero";
+	}
+	return "positive";
+}'
+DC_TS_TEST='import { expect, it } from "vitest";
+import { double } from "./sign.js";
+
+it("doubles", () => {
+	expect(double(2)).toBe(4);
+});'
+DC_PY_SRC='def double(n: int) -> int:
+    return n * 2
+
+
+def sign(n: int) -> str:
+    if n < 0:
+        return "negative"
+    if n == 0:
+        return "zero"
+    return "positive"'
+DC_PY_TEST='from demo_app.sign import double
+
+
+def test_double() -> None:
+    assert double(2) == 4'
+assert_diff_coverage() { # <repo> <verify.yml> <report> <src> <src text> <test> <test text> <uncovered file> <comment marker> <test cmd...>
+	local repo="$1" workflow="$2" report="$3" src="$4" src_text="$5" test="$6" test_text="$7" other="$8" marker="$9"
+	shift 9
+	diff_cover_script "$workflow" > "$WORK/diff-cover.sh" || fail "no Diff coverage step in $workflow"
+	grep -q -- "--fail-under=80" "$WORK/diff-cover.sh" || fail "the Diff coverage step does not use --fail-under=80"
+	cd "$repo"
+	git remote add origin "$repo"
+	git fetch -q origin
+	git checkout -q -b diff-coverage
+
+	# The hooks run the whole suite and its global floor; the case is about the CI step, so
+	# the branch commits skip them.
+	printf '%s\n' "$src_text" > "$src"
+	printf '%s\n' "$test_text" > "$test"
+	git add "$src" "$test"
+	git commit -q --no-verify -m "Add sign() without a test"
+	"$@" > "$WORK/diff-tests.log" 2>&1 || true
+	[ -f "$report" ] || { cat "$WORK/diff-tests.log"; fail "the tests did not write $report"; }
+	if run_diff_cover "$WORK/diff-cover.log"; then
+		cat "$WORK/diff-cover.log"
+		fail "diff coverage passed a change whose new lines are under 80% covered"
+	fi
+	grep -q "Coverage is below 80%" "$WORK/diff-cover.log" && grep -Eq "^$src \([0-9.]+%\): Missing lines [0-9]" "$WORK/diff-cover.log" \
+		|| { cat "$WORK/diff-cover.log"; fail "diff coverage did not list $src with its missing lines"; }
+	echo "refused as expected: $(grep -E "^$src " "$WORK/diff-cover.log")"
+
+	rm -f "$report"
+	if run_diff_cover "$WORK/diff-cover.log"; then
+		cat "$WORK/diff-cover.log"
+		fail "diff coverage passed without $report"
+	fi
+	grep -q "::error::$report is missing" "$WORK/diff-cover.log" || { cat "$WORK/diff-cover.log"; fail "no message for the missing $report"; }
+	echo "refused as expected: $report missing"
+
+	git reset -q --hard main
+	echo "$marker a change outside the coverage report" >> "$other"
+	git add "$other"
+	git commit -q --no-verify -m "Change a file outside the coverage report"
+	"$@" > "$WORK/diff-tests.log" 2>&1 || { cat "$WORK/diff-tests.log"; fail "the tests failed on a change to $other"; }
+	run_diff_cover "$WORK/diff-cover.log" || { cat "$WORK/diff-cover.log"; fail "diff coverage failed a change to no covered file ($other)"; }
+	grep -q "No lines with coverage information in this diff" "$WORK/diff-cover.log" \
+		|| { cat "$WORK/diff-cover.log"; fail "diff coverage did not skip $other"; }
+	echo "accepted as expected: a change to $other only"
+
+	git checkout -q main
+	git branch -q -D diff-coverage
+	git remote remove origin
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -493,6 +593,9 @@ test_typescript() {
 	step "typescript: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"
+	step "typescript: diff coverage refuses under-covered changed lines and a missing report, skips uncovered files"
+	assert_diff_coverage "$repo" .github/workflows/verify.yml coverage/lcov.info \
+		src/lib/sign.ts "$DC_TS_SRC" src/lib/sign.test.ts "$DC_TS_TEST" src/index.ts // pnpm test
 }
 
 test_python() {
@@ -534,6 +637,10 @@ test_python() {
 	step "python: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
 	assert_wrong_gitleaks_refused "$repo"
+	step "python: diff coverage refuses under-covered changed lines and a missing report, skips uncovered files"
+	assert_diff_coverage "$repo" "$TPL/python/github/workflows/verify.yml" coverage.xml \
+		src/demo_app/sign.py "$DC_PY_SRC" tests/test_sign.py "$DC_PY_TEST" tests/test_core.py "#" \
+		uv run pytest -q
 }
 
 test_mixed() {
