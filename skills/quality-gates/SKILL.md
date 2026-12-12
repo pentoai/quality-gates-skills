@@ -22,6 +22,7 @@ secret, never lands.
 | Tests and coverage | Vitest + `@vitest/coverage-v8` | pytest + pytest-cov | 85% in logic layers |
 | Focused tests | Biome `noFocusedTests` (`.only`) | (n/a: pytest has no `.only`) | 0 findings |
 | Skipped tests | Biome `noSkippedTests` (every skip) | `scripts/check_test_skips.py` (`skip`, `skipif`, `xfail` without `reason=`) | 0 findings |
+| Suppressions | Biome `noTsIgnore` (`@ts-ignore` refused); `pnpm metrics:ts-directives` (`scripts/ts-directives.ts`: `@ts-nocheck` refused, `@ts-expect-error` needs a description) | Ruff `PGH004` (bare `# noqa`), `PGH003` (bare `# type: ignore`), `RUF100` (unused `noqa`); `# noqa: E722` and `# type: ignore[attr-defined]` accepted | 0 findings |
 | File maintainability | FTA (`fta-cli`) | (covered per function) | score 60 |
 | File length | `pnpm metrics:file-length` (`scripts/file-length.ts`, `file-length.json`) | `scripts/check_file_length.py` (`file-length.toml`, the `file-length` hook) | 400 lines per file |
 | Duplication | jscpd | jscpd | 5%, plus new clones on PRs (warning) |
@@ -222,7 +223,10 @@ Fix the code, not the gate. The rules are in the language's `quality-gates.md` (
 copies into the repo's agent instructions): split complex functions and long files by
 responsibility (never raise the file-length limit or exclude the file), extract
 duplicated logic, delete dead code, and add tests for changed logic. Make a failing test pass
-or delete it; never skip it or leave `.only` behind. Raise a threshold only when
+or delete it; never skip it or leave `.only` behind. Never silence a gate with a bare
+`# noqa`, a bare `# type: ignore`, `@ts-ignore` or `@ts-nocheck`: a suppression that must
+stay names its rule (`# noqa: E722`, `# type: ignore[attr-defined]`) or says why
+(`// @ts-expect-error <description>`). Raise a threshold only when
 the user asks, in its own commit, with the reason.
 
 CI enforces that last rule. On every pull request, `verify.yml` compares each cap (complexity,

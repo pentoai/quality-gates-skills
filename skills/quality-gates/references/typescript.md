@@ -38,7 +38,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/thresholds-check.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/thresholds-check.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -224,6 +224,32 @@ runtime condition (`process.platform === "win32"`); Biome does not flag those, a
 
 Biome's fix for both rules is unsafe, so `pnpm lint:fix` and lint-staged leave them for a
 person to resolve. On an existing codebase, follow `references/calibration.md` §3.
+
+## Suppressions
+
+An agent that cannot fix a type error is tempted to silence it. `biome.json` makes
+`noTsIgnore` an error, so `// @ts-ignore` is refused: it hides any error on the next line, now
+and later, and says nothing when the error goes away. Biome's fix for the rule rewrites it to
+a bare `@ts-expect-error`, so the template sets `"fix": "none"` and lint-staged cannot
+quietly rewrite one into the other. Biome has no rule for the other two directives, so
+`scripts/ts-directives.ts` (`pnpm metrics:ts-directives`, part of `metrics:check` and so of
+`verify`, the pre-commit hook and CI) refuses:
+
+- `// @ts-nocheck`, which turns type checking off for the whole file;
+- `// @ts-expect-error` with no description: fewer than 3 characters after the directive,
+  not counting a leading `:` or `-`.
+
+It reads the TypeScript files git knows (`.ts`, `.tsx`, `.mts`, `.cts`), skips `.agents`,
+`.claude` and `_generated` folders, and looks at `//` and `/*` comments that start a line. For
+each offence it prints `path:line` and the reason
+(`src/lib/a.test.ts:4: @ts-expect-error has no description; say why the error is expected`),
+then exits 1; it exits 2 when git cannot be read.
+
+`// @ts-expect-error <description>` is accepted
+(`// @ts-expect-error the test passes a string where the API takes a number`): `tsc` fails it
+once the error is gone, and the description says why the error is expected. On an existing
+codebase, list the directives with `references/calibration.md` §2, then fix or describe each
+one; do not exclude the files or turn the rule off.
 
 ## Package manager
 

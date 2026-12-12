@@ -8,7 +8,9 @@
  *    and each verify.yml checks the gitleaks download against a SHA-256;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
  * 5. CHANGELOG.md has a heading for the plugin.json version;
- * 6. calibration.md has a complete remediation row for every gate in the README gate table.
+ * 6. calibration.md has a complete remediation row for every gate in the README gate table;
+ * 7. each suppression rule (Ruff PGH003, PGH004, RUF100; Biome noTsIgnore and the
+ *    ts-directives script) is in its template exactly when the docs name it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -458,6 +460,69 @@ function checkRemediation(): void {
 	}
 }
 
+// 7. Suppression rules.
+
+const SUPPRESSION_CODES = ["PGH003", "PGH004", "RUF100"];
+
+/** Fail when `rule` is in the template but a doc does not name it, or the other way round. */
+function expectDocumented(rule: string, inTemplate: boolean, docs: string[]) {
+	for (const doc of docs) {
+		const named = read(doc).includes(rule);
+		if (inTemplate && !named)
+			fail(`${doc}: does not document ${rule}, which the template enables`);
+		if (!inTemplate && named)
+			fail(`${doc}: documents ${rule}, which the template does not enable`);
+	}
+}
+
+function checkSuppressions(): void {
+	const shared = [`${skill}/SKILL.md`, "README.md"];
+	const selected = dig(
+		toml(`${templates}/python/pyproject-fragment.toml`),
+		"tool",
+		"ruff",
+		"lint",
+		"extend-select",
+	);
+	const codes = Array.isArray(selected) ? selected : [];
+	const pythonDocs = [
+		...shared,
+		`${skill}/references/python.md`,
+		`${templates}/python/quality-gates.md`,
+	];
+	for (const code of SUPPRESSION_CODES) {
+		expectDocumented(code, codes.includes(code), pythonDocs);
+	}
+	const ts = `${templates}/typescript`;
+	const tsDocs = [
+		...shared,
+		`${skill}/references/typescript.md`,
+		`${ts}/quality-gates.md`,
+	];
+	const noTsIgnore = dig(
+		json(`${ts}/biome.json`),
+		"linter",
+		"rules",
+		"suspicious",
+		"noTsIgnore",
+	);
+	expectDocumented(
+		"noTsIgnore",
+		dig(noTsIgnore, "level") === "error" && dig(noTsIgnore, "fix") === "none",
+		tsDocs,
+	);
+	const metrics = dig(
+		json(`${ts}/package-fragment.json`),
+		"scripts",
+		"metrics:check",
+	);
+	expectDocumented(
+		"ts-directives",
+		String(metrics).includes("pnpm metrics:ts-directives"),
+		tsDocs,
+	);
+}
+
 checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
@@ -466,6 +531,7 @@ checkGitleaks();
 checkIgnores();
 checkChangelog();
 checkRemediation();
+checkSuppressions();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);

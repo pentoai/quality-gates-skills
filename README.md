@@ -53,6 +53,7 @@ instead of loosening it.
 | Tests and coverage | [Vitest](https://vitest.dev) | [pytest](https://pytest.org) + pytest-cov | 85% in logic layers |
 | Focused tests | Biome (`noFocusedTests`: `.only`) | | 0 findings |
 | Skipped tests | Biome (`noSkippedTests`: every `.skip`, `xit`) | `check_test_skips.py` (skip, skipif, xfail need `reason=`) | 0 findings |
+| Suppressions | Biome (`noTsIgnore`: `@ts-ignore` refused), `ts-directives.ts` (`@ts-nocheck` refused; `@ts-expect-error` needs a description) | Ruff (`PGH004`, `PGH003`: bare `noqa` and `type: ignore` refused, coded forms accepted; `RUF100`: unused `noqa` refused) | 0 findings |
 | File maintainability | [FTA](https://ftaproject.dev) | | score 60 |
 | File length | `file-length.ts` (`file-length.json`) | `check_file_length.py` (`file-length.toml`) | 400 lines per file; tests, generated files and lockfiles excluded |
 | Duplication | [jscpd](https://github.com/kucherenko/jscpd) | jscpd | 5%, plus new clones on PRs |
