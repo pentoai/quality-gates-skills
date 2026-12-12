@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { auditProblems } from "./validate-templates.ts";
+import { auditProblems, thresholdProblems } from "./validate-templates.ts";
 
 const templates = resolve(
 	import.meta.dirname,
@@ -19,7 +19,10 @@ const tsWorkflow = "typescript/github/workflows/verify.yml";
 const pyWorkflow = "python/github/workflows/verify.yml";
 
 /** Run the audit check on a copy of the templates with `edits` applied. */
-function check(edits: Record<string, (text: string) => string>): string[] {
+function check(
+	edits: Record<string, (text: string) => string>,
+	problemsIn: (templates: string) => string[] = auditProblems,
+): string[] {
 	const dir = mkdtempSync(join(tmpdir(), "validate-templates-"));
 	try {
 		cpSync(templates, dir, { recursive: true });
@@ -27,7 +30,7 @@ function check(edits: Record<string, (text: string) => string>): string[] {
 			const path = join(dir, file);
 			writeFileSync(path, edit(readFileSync(path, "utf8")));
 		}
-		return auditProblems(dir).map((problem) => problem.replace(dir, "<t>"));
+		return problemsIn(dir).map((problem) => problem.replace(dir, "<t>"));
 	} finally {
 		rmSync(dir, { recursive: true });
 	}
@@ -91,3 +94,41 @@ test("fails when a pre-commit hook runs the audit", () => {
 		/\.pre-commit-config\.yaml: runs a dependency audit/,
 	);
 });
+
+/** Drop the step named "Thresholds not loosened" and the comment lines just above it. */
+function dropThresholdStep(workflow: string): string {
+	return workflow.replace(
+		/(?:^ {6}#.*\n)*^ {6}- name: Thresholds not loosened\n(?:^ {8,}.*\n)+/m,
+		"",
+	);
+}
+
+test("the shipped verify.yml files run the threshold check", () => {
+	assert.deepEqual(thresholdProblems(templates), []);
+});
+
+for (const [lang, workflow] of [
+	["typescript", tsWorkflow],
+	["python", pyWorkflow],
+]) {
+	test(`fails when the ${lang} verify.yml has no threshold check`, () => {
+		const problems = check(
+			{ [workflow]: dropThresholdStep },
+			thresholdProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(
+			problems[0] ?? "",
+			new RegExp(`${lang}/.*verify\\.yml: no threshold check step`),
+		);
+	});
+
+	test(`fails when the ${lang} verify.yml is not rerun on label changes`, () => {
+		const problems = check(
+			{ [workflow]: (text) => text.replace(/, labeled, unlabeled/, "") },
+			thresholdProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0] ?? "", /types miss labeled, unlabeled/);
+	});
+}

@@ -30,6 +30,7 @@ secret, never lands.
 | Dependencies | knip | deptry | 0 findings |
 | Secrets | gitleaks on staged changes (husky); CI scans the PR's commits | gitleaks on staged changes (pre-commit); CI scans the PR's commits | 0 findings |
 | Dependency audit | `pnpm audit --prod --audit-level=high` (CI only) | pip-audit 2.10.1 via `uvx` on `uv export --no-default-groups` (CI only) | TS 0 high or critical, Python 0 known advisories |
+| Loosened thresholds | `scripts/thresholds-check.ts --base` in `verify.yml` (PRs only) | `scripts/check_thresholds.py --base` in `verify.yml` (PRs only) | 0 raised caps or lowered floors; only a person adds the `loosen-threshold` label |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
 | CI | `.github/workflows/verify.yml` | `.github/workflows/verify.yml` | every PR and push to `main` |
 | Everything, one command | `pnpm verify` | `uv run pre-commit run --all-files` | must exit 0 |
@@ -223,6 +224,13 @@ responsibility (never raise the file-length limit or exclude the file), extract
 duplicated logic, delete dead code, and add tests for changed logic. Make a failing test pass
 or delete it; never skip it or leave `.only` behind. Raise a threshold only when
 the user asks, in its own commit, with the reason.
+
+CI enforces that last rule. On every pull request, `verify.yml` compares each cap (complexity,
+FTA, cccc, file length) and floor (coverage) with the base branch and fails on one that was
+loosened or removed, printing `file key: base -> head`. Tightening is always allowed, and a
+config that is new on the base (first adoption) passes. Only a person adds the
+`loosen-threshold` label that lets a loosening through with a warning; an agent never adds it.
+See "Loosened thresholds (CI)" in the language's reference.
 
 For each gate's typical failure, fix and forbidden shortcut, see "Fixing a failing gate" in
 `references/calibration.md`.

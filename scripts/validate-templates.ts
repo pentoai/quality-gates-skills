@@ -6,6 +6,9 @@
  * Also checks where the dependency audit runs: in each verify.yml, and in no git hook. It
  * needs the network and its result changes without a code change, so a hook would block
  * commits for reasons the commit did not cause.
+ *
+ * And that each verify.yml runs the threshold check on pull requests, rerun when a label is
+ * added or removed, so a pull request cannot loosen a threshold it breaks.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -36,6 +39,15 @@ const audits = {
 	],
 };
 const anyAudit = /\b(?:pnpm|npm|yarn|bun) audit\b|pip-audit/;
+
+/** The threshold check each verify.yml must run against the pull request's base. */
+const thresholdChecks: Record<string, RegExp> = {
+	"typescript/github/workflows/verify.yml":
+		/node scripts\/thresholds-check\.ts --base "\$BASE_SHA"/,
+	"python/github/workflows/verify.yml":
+		/python scripts\/check_thresholds\.py --base "\$BASE_SHA"/,
+};
+const PR_TYPES = ["opened", "synchronize", "labeled", "unlabeled"];
 
 function walk(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -85,6 +97,39 @@ export function auditProblems(templates: string): string[] {
 	return problems;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
+/** The `on.pull_request.types` of a workflow; undefined when the trigger is missing. */
+function pullRequestTypes(doc: unknown): string[] | undefined {
+	const on = isRecord(doc) ? doc.on : undefined;
+	if (!isRecord(on) || !("pull_request" in on)) return undefined;
+	const trigger = on.pull_request;
+	const types = isRecord(trigger) ? trigger.types : undefined;
+	return Array.isArray(types) ? types.map(String) : [];
+}
+
+/** Problems with the threshold check in each verify.yml, under the templates folder. */
+export function thresholdProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [file, command] of Object.entries(thresholdChecks)) {
+		const path = join(templates, file);
+		const text = readFileSync(path, "utf8");
+		if (!command.test(runCommands(text)))
+			problems.push(
+				`${path}: no threshold check step (expected ${command.source})`,
+			);
+		const types = pullRequestTypes(parseYaml(text));
+		const missing = PR_TYPES.filter((type) => !types?.includes(type));
+		if (missing.length > 0)
+			problems.push(
+				`${path}: pull_request types miss ${missing.join(", ")}, so a label change does not rerun the threshold check`,
+			);
+	}
+	return problems;
+}
+
 function main(): number {
 	let checked = 0;
 	let failed = 0;
@@ -112,7 +157,10 @@ function main(): number {
 	const problems = auditProblems(roots[0] ?? "");
 	for (const problem of problems) console.error(problem);
 	console.log(`Dependency audit placement: ${problems.length} problem(s).`);
-	return problems.length > 0 ? 1 : 0;
+	const thresholds = thresholdProblems(roots[0] ?? "");
+	for (const problem of thresholds) console.error(problem);
+	console.log(`Threshold check placement: ${thresholds.length} problem(s).`);
+	return problems.length + thresholds.length > 0 ? 1 : 0;
 }
 
 if (process.argv[1] === import.meta.filename) process.exit(main());

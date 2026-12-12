@@ -386,6 +386,26 @@ assert_slop_rules() { # <repo>
 	echo "accepted as expected: src/clean.ts"
 }
 
+# references/<lang>.md "Loosened thresholds (CI)": against the commit just made, the unchanged
+# tree passes, a loosened threshold fails with its `file key: base -> head` line, and the
+# `loosen-threshold` override (--allow-loosen) turns it into a warning. The config is restored.
+assert_thresholds_check() { # <dir> <file> <from> <to> <expected line> <command...>
+	local dir="$1" file="$2" from="$3" to="$4" expected="$5"
+	shift 5
+	cd "$dir"
+	"$@" --base HEAD || fail "the threshold check failed on an unchanged tree"
+	sed -i "s|$from|$to|" "$file"
+	if "$@" --base HEAD > "$WORK/thresholds.log" 2>&1; then
+		cat "$WORK/thresholds.log"
+		fail "the threshold check accepted $from -> $to in $file"
+	fi
+	grep -qxF "$expected" "$WORK/thresholds.log" || { cat "$WORK/thresholds.log"; fail "output has no '$expected'"; }
+	"$@" --base HEAD --allow-loosen | grep -qxF "::warning::$expected" \
+		|| fail "--allow-loosen did not pass with a warning"
+	echo "refused as expected: $expected"
+	git checkout -q -- "$file"
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -394,6 +414,9 @@ test_typescript() {
 	check_typescript_gates "$repo"
 	step "typescript: good commit passes, bad commit is refused"
 	commit_clean "$repo"
+	step "typescript: a raised score_cap fails the threshold check"
+	assert_thresholds_check "$repo" fta.json '"score_cap": 60' '"score_cap": 61' \
+		"fta.json score_cap: 60 -> 61" node scripts/thresholds-check.ts
 	step "typescript: clean fixture passes the boundary gate"
 	(cd "$repo" && pnpm metrics:deps)
 	step "typescript: import cycle and layer violation are refused"
@@ -428,6 +451,10 @@ test_python() {
 	assert_py_ratchet "$repo"
 	step "python: good commit passes, bad commit is refused"
 	commit_clean "$repo"
+	step "python: a lowered fail_under fails the threshold check"
+	assert_thresholds_check "$repo" pyproject.toml "fail_under = 85" "fail_under = 80" \
+		"pyproject.toml tool.coverage.report.fail_under: 85 -> 80" \
+		uv run python scripts/check_thresholds.py
 	step "python: clean fixture passes the boundary gate"
 	(cd "$repo" && uv run lint-imports)
 	step "python: import cycle and layer violation are refused"
@@ -461,6 +488,11 @@ test_mixed() {
 	check_python_gates "$repo" backend
 	step "mixed: good commit passes, bad TS and bad Python commits are refused"
 	commit_clean "$repo"
+	step "mixed: each threshold check reads its own project's configs"
+	assert_thresholds_check "$repo" cccc.toml "max-cognitive = 40" "max-cognitive = 41" \
+		"cccc.toml max-cognitive: 40 -> 41" node scripts/thresholds-check.ts
+	assert_thresholds_check "$repo/backend" file-length.toml "max-lines = 400" "max-lines = 401" \
+		"file-length.toml max-lines: 400 -> 401" uv run python scripts/check_thresholds.py
 	assert_bad_commit_refused "$repo" src/lib/noisy.ts "$TS_BAD"
 	assert_bad_commit_refused "$repo" backend/src/demo_api/noisy.py "$PY_BAD"
 }

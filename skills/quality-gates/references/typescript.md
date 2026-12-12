@@ -38,7 +38,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/thresholds-check.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -163,6 +163,38 @@ On failure it prints `file-length: N file(s) over the limit of 400 lines:` and o
 every checked file with its count, longest first, and exits 0; `pnpm metrics:ratchet` reads
 it and lowers `maxLines` when the longest file shrinks, never raising it. On an existing
 codebase, set the limit as in `calibration.md` §3.
+
+## Loosened thresholds (CI)
+
+On a pull request, the `Thresholds not loosened` step in `verify.yml` runs
+`node scripts/thresholds-check.ts --base <base sha>`. It reads each threshold below from the
+working tree and from the pull request's base commit (`git show <base>:<file>`, which is why
+the checkout keeps `fetch-depth: 0`), so a change cannot raise a limit in the same pull
+request that breaks it.
+
+| File | Key | Direction |
+| --- | --- | --- |
+| `fta.json` | `score_cap` | cap |
+| `cccc.toml` | `max-cognitive`, `max-cyclomatic` | cap |
+| `file-length.json` | `maxLines` | cap |
+| `biome.json` | `noExcessiveCognitiveComplexity` `maxAllowedComplexity` | cap |
+| `biome.json` | `noExcessiveLinesPerFunction` `maxLines` | cap |
+| `vitest.config.ts` | each `lines`, `functions`, `branches`, `statements` under `coverage.thresholds` | floor |
+
+- Tightening is always allowed: a cap may go down and a floor up. An equal value passes.
+- A raised cap, a lowered floor, or a key (or file) on the base that is gone from the working
+  tree prints `file key: base -> head` per change and exits 1.
+- First adoption passes: a config file absent on the base is skipped with a notice.
+- A config it cannot parse prints `file: unparseable` and exits 1; so does a base ref it
+  cannot read. It never passes silently. It reads `vitest.config.ts` as text, so a threshold
+  set from a variable counts as unparseable: write the number.
+- The override is the `loosen-threshold` label on the pull request. **Only a person adds it**,
+  after agreeing to the loosening; an agent never adds or asks a tool to add it. With the label
+  the step passes and prints `::warning::file key: base -> head` per change, so the loosening
+  stays visible in the run. The workflow reruns on `labeled` and `unlabeled`, so adding or
+  removing the label updates the check.
+- A renamed config (`biome.jsonc`, `vitest.config.mts`) reads as removed: keep the template's
+  names, or edit the `CONFIGS` list in the script.
 
 ## Existing violations of the anti-slop rules
 
@@ -295,6 +327,11 @@ add a separate CI job that runs `pnpm exec playwright install --with-deps chromi
 `pnpm test:e2e`. Keep it out of the commit hook.
 
 ## Other CI providers
+
+The threshold check needs the base commit and the label: run
+`node scripts/thresholds-check.ts --base <target branch sha>` on merge requests, and add
+`--allow-loosen` only when the provider's equivalent of the `loosen-threshold` label is set by
+a person.
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install Node from `.nvmrc`,

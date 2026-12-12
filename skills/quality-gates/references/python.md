@@ -24,6 +24,7 @@ system Node when there is one and downloads one otherwise).
 | `file-length.toml` | `file-length.toml` | `exclude` for test or generated folders the defaults miss |
 | `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
 | `scripts/check_file_length.py` | `scripts/check_file_length.py` | nothing |
+| `scripts/check_thresholds.py` | `scripts/check_thresholds.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
@@ -216,6 +217,39 @@ file pytest just wrote, rounded down to a whole percent), and the longest file i
 - It reads both values even when the code breaks the current thresholds (complexipy exits 1,
   coverage is under `fail_under`); that case is a regression, and the value stays as it is.
 
+## Loosened thresholds (CI)
+
+On a pull request, the `Thresholds not loosened` step in `verify.yml` runs
+`uv run python scripts/check_thresholds.py --base <base sha>`. It reads each threshold below
+from the working tree and from the pull request's base commit (`git show <base>:<file>`, which
+is why the checkout keeps `fetch-depth: 0`), so a change cannot raise a limit in the same pull
+request that breaks it.
+
+| File | Key | Direction |
+| --- | --- | --- |
+| `pyproject.toml` | `[tool.complexipy]` `max-complexity-allowed` | cap |
+| `pyproject.toml` | `[tool.ruff.lint.mccabe]` `max-complexity` | cap |
+| `pyproject.toml` | `[tool.coverage.report]` `fail_under` | floor |
+| `pyproject.toml` | `[tool.vulture]` `min_confidence` | cap |
+| `file-length.toml` | `max-lines` | cap |
+
+vulture reports only findings at or above `min_confidence`, so raising it hides dead code: it
+is a cap.
+
+- Tightening is always allowed: a cap may go down and a floor up. An equal value passes.
+- A raised cap, a lowered floor, or a key (or file) on the base that is gone from the working
+  tree prints `file key: base -> head` per change and exits 1.
+- First adoption passes: a config file absent on the base is skipped with a notice.
+- A config it cannot parse prints `file: unparseable` and exits 1; so does a base ref it
+  cannot read. It never passes silently. It needs Python 3.11+ (`tomllib`).
+- The override is the `loosen-threshold` label on the pull request. **Only a person adds it**,
+  after agreeing to the loosening; an agent never adds or asks a tool to add it. With the label
+  the step passes and prints `::warning::file key: base -> head` per change, so the loosening
+  stays visible in the run. The workflow reruns on `labeled` and `unlabeled`, so adding or
+  removing the label updates the check.
+- In a subdirectory project, give the step `working-directory: backend`: the script reads
+  the configs relative to where it runs, at the base too (`git show <base>:./<file>`).
+
 ## Framework notes
 
 **FastAPI.** Route handlers are called by the framework: add the decorators,
@@ -299,6 +333,11 @@ in the one command, add `--hook-stage pre-push`: hooks without `stages` run in e
 `uv run pre-commit run --all-files --hook-stage pre-push` runs all of them.
 
 ## Other CI providers
+
+The threshold check needs the base commit and the label: run
+`python scripts/check_thresholds.py --base <target branch sha>` on merge requests, and add
+`--allow-loosen` only when the provider's equivalent of the `loosen-threshold` label is set by
+a person.
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install uv, `uv sync --locked`,
