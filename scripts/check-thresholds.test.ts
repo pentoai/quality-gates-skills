@@ -36,6 +36,12 @@ const TEMPLATE: Record<string, string> = {
 		"utf8",
 	),
 };
+const SECOND_JOB =
+	'  python:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Diff coverage\n        working-directory: backend\n        run: |\n          uvx --from diff-cover==12.0.0 diff-cover coverage.xml \\\n            --compare-branch="origin/$BASE_REF" --fail-under=80\n';
+const TWO_JOBS = {
+	...TEMPLATE,
+	[WORKFLOW]: (TEMPLATE[WORKFLOW] ?? "") + SECOND_JOB,
+};
 const roots: string[] = [];
 
 after(() => {
@@ -175,6 +181,32 @@ describe("removed keys fail", () => {
 		assert.equal(
 			result.stdout.trim(),
 			"pyproject.toml tool.coverage.report.fail_under: 85 -> (removed)",
+		);
+	});
+
+	test("each diff-cover command is its own floor (one job per language)", () => {
+		const root = repo(TWO_JOBS);
+		edit(root, WORKFLOW, (text) =>
+			text.replace(/--fail-under=80(?![\s\S]*--fail-under)/, "--fail-under=70"),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> 70`,
+		);
+	});
+
+	test("the second job's diff coverage step dropped", () => {
+		const root = repo(TWO_JOBS);
+		edit(root, WORKFLOW, (text) =>
+			text.slice(0, text.indexOf("  python:\n    runs-on")),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> (removed)`,
 		);
 	});
 

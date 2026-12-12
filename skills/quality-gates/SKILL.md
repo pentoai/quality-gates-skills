@@ -219,8 +219,9 @@ to the standard of" another repo). It changes nothing until the user agrees to t
   only (the `python` job needs no gitleaks once its hook is dropped). Keep the dependency
   audit step in both jobs: each audits its own lockfile. Keep the `Diff coverage` step in
   both jobs too, each on its own report (the `python` job's with `working-directory` set to
-  the Python project). The threshold check reads only the first diff-cover command in
-  `verify.yml`, so give both the same `--fail-under`.
+  the Python project). The threshold check reads each diff-cover command's `--fail-under` as
+  its own floor (`diff-cover.fail-under`, then `diff-cover#2.fail-under`), so lowering
+  either needs the `loosen-threshold` label.
 - A Python project in a subdirectory needs the hook entries adjusted: see
   `references/python.md`.
 

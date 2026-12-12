@@ -16,9 +16,11 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
   lines; a missing report fails the step with `::error::<report> is missing`; files excluded
   from coverage are skipped, so a pull request that changes no covered file passes. CI only,
   never a hook. Lower 80 only when the repo owner asks.
-- The threshold check reads the diff-cover `--fail-under` in `verify.yml` as a floor
-  (`diff-cover.fail-under`): lowering it, or dropping the step, needs the `loosen-threshold`
-  label.
+- The threshold check reads the `--fail-under` of each diff-cover command in `verify.yml` as
+  its own floor (`diff-cover.fail-under`, then `diff-cover#2.fail-under` for a second job):
+  lowering one, or dropping a step, needs the `loosen-threshold` label. The TypeScript check's
+  key table and readers move to `scripts/thresholds-configs.ts`, which `thresholds-check.ts`
+  imports, so each file stays under the template's FTA cap.
 - `pnpm pins` reports the diff-cover pin (PyPI). `validate-templates` fails when a
   `verify.yml` has no pinned diff-cover step on pull requests after the tests, no
   missing-report message, or (TypeScript) no SHA-pinned setup-uv before it, or when a hook

@@ -32,6 +32,19 @@ const CONFIGS = [
 ];
 
 /** The template a config is copied from: `github/` becomes `.github/` in the target. */
+const SECOND_JOB =
+	'  python:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Diff coverage\n        working-directory: backend\n        run: |\n          uvx --from diff-cover==12.0.0 diff-cover coverage.xml \\\n            --compare-branch="origin/$BASE_REF" --fail-under=80\n';
+
+/** Every template config, with a second (Python) job's diff coverage step in verify.yml. */
+function twoJobs(): Record<string, string> {
+	return Object.fromEntries(
+		CONFIGS.map((file) => {
+			const text = readFileSync(template(file), "utf8");
+			return [file, file === WORKFLOW ? text + SECOND_JOB : text];
+		}),
+	);
+}
+
 function template(file: string): string {
 	return join(templateDir, file.replace(/^\.github\//, "github/"));
 }
@@ -59,10 +72,11 @@ function repo(base?: Record<string, string>): string {
 	git(root, "config", "user.email", "test@example.com");
 	git(root, "config", "user.name", "Test");
 	mkdirSync(join(root, "scripts"));
-	copyFileSync(
-		join(templateDir, "scripts/thresholds-check.ts"),
-		join(root, "scripts/thresholds-check.ts"),
-	);
+	for (const script of ["thresholds-check.ts", "thresholds-configs.ts"])
+		copyFileSync(
+			join(templateDir, "scripts", script),
+			join(root, "scripts", script),
+		);
 	const files =
 		base ??
 		Object.fromEntries(
@@ -229,6 +243,32 @@ describe("removed keys fail", () => {
 		assert.equal(
 			result.stdout.trim(),
 			"file-length.json maxLines: 400 -> (removed)",
+		);
+	});
+
+	test("each diff-cover command is its own floor (one job per language)", () => {
+		const root = repo(twoJobs());
+		edit(root, WORKFLOW, (text) =>
+			text.replace(/--fail-under=80(?![\s\S]*--fail-under)/, "--fail-under=70"),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> 70`,
+		);
+	});
+
+	test("the second job's diff coverage step dropped", () => {
+		const root = repo(twoJobs());
+		edit(root, WORKFLOW, (text) =>
+			text.slice(0, text.indexOf("  python:\n    runs-on")),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> (removed)`,
 		);
 	});
 

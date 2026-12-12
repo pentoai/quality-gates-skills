@@ -283,7 +283,7 @@ request that breaks it.
 | `pyproject.toml` | `[tool.coverage.report]` `fail_under` | floor |
 | `pyproject.toml` | `[tool.vulture]` `min_confidence` | cap |
 | `file-length.toml` | `max-lines` | cap |
-| `.github/workflows/verify.yml` | `--fail-under` of the first `diff-cover` command, as `diff-cover.fail-under` | floor |
+| `.github/workflows/verify.yml` | `--fail-under` of each `diff-cover` command: `diff-cover.fail-under`, then `diff-cover#2.fail-under` (a second job) | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code: it
 is a cap.

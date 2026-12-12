@@ -38,7 +38,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/thresholds-check.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -209,7 +209,7 @@ request that breaks it.
 | `biome.json` | `noExcessiveCognitiveComplexity` `maxAllowedComplexity` | cap |
 | `biome.json` | `noExcessiveLinesPerFunction` `maxLines` | cap |
 | `vitest.config.ts` | each `lines`, `functions`, `branches`, `statements` under `coverage.thresholds` | floor |
-| `.github/workflows/verify.yml` | `--fail-under` of the first `diff-cover` command, as `diff-cover.fail-under` | floor |
+| `.github/workflows/verify.yml` | `--fail-under` of each `diff-cover` command: `diff-cover.fail-under`, then `diff-cover#2.fail-under` (a second job) | floor |
 
 - Tightening is always allowed: a cap may go down and a floor up. An equal value passes.
 - A raised cap, a lowered floor, or a key (or file) on the base that is gone from the working
@@ -224,7 +224,9 @@ request that breaks it.
   stays visible in the run. The workflow reruns on `labeled` and `unlabeled`, so adding or
   removing the label updates the check.
 - A renamed config (`biome.jsonc`, `vitest.config.mts`) reads as removed: keep the template's
-  names, or edit the `CONFIGS` list in the script.
+  names, or edit the `CONFIGS` list in `scripts/thresholds-configs.ts`, which
+  `thresholds-check.ts` imports. When the repo's `tsconfig.json` covers `scripts/`, that
+  `.ts` import needs `"allowImportingTsExtensions": true` (with `tsc --noEmit`).
 
 ## Existing violations of the anti-slop rules
 
