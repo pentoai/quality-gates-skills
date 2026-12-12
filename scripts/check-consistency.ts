@@ -13,7 +13,9 @@
  *    ts-directives script) is in its template exactly when the docs name it;
  * 8. the diff coverage default (`--fail-under`) in both verify.yml files equals the Default
  *    column in SKILL.md and README.md, and every `--fail-under=N` in calibration.md and the
- *    other docs names the same value; diff-cover's version agrees wherever it is pinned.
+ *    other docs names the same value; diff-cover's version agrees wherever it is pinned;
+ * 9. the TODO tags in each template's todo-check script (`TAGS`) equal every tag list in the
+ *    docs (`TODO`, `FIXME`, ... or `HACK`), and each doc names the `#123` reference form.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -572,6 +574,69 @@ function checkSuppressions(): void {
 	);
 }
 
+// 9. TODO comment tags.
+
+/** The quoted upper-case tags in a script's `TAGS = [...]` or `TAGS = (...)`. */
+function scriptTags(path: string): string[] | undefined {
+	const list = /^(?:const )?TAGS = [[(]([^\])]*)[\])]/m.exec(read(path))?.[1];
+	return list === undefined
+		? undefined
+		: [...list.matchAll(/"([A-Z]+)"/g)].map((match) => match[1] ?? "");
+}
+
+/** Every backticked tag list in `markdown` that starts with `TODO`. */
+function docTagLists(markdown: string): string[][] {
+	const lists = markdown.matchAll(
+		/`TODO`(?:,\s+`[A-Z]+`)*,?\s+(?:or|and)\s+`[A-Z]+`/g,
+	);
+	return [...lists].map((match) =>
+		[...match[0].matchAll(/`([A-Z]+)`/g)].map((tag) => tag[1] ?? ""),
+	);
+}
+
+const sameTags = (a: string[], b: string[]) =>
+	a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
+function checkTodoTags(): void {
+	const shared = [
+		`${skill}/SKILL.md`,
+		"README.md",
+		`${skill}/references/calibration.md`,
+	];
+	const scripts = [
+		[`${templates}/typescript/scripts/todo-check.ts`, "typescript"],
+		[`${templates}/python/scripts/check_todos.py`, "python"],
+	] as const;
+	for (const [script, lang] of scripts) {
+		const tags = scriptTags(script);
+		if (!tags || tags.length === 0) {
+			fail(`${script}: no TAGS list found`);
+			continue;
+		}
+		const docs = [
+			...shared,
+			`${skill}/references/${lang}.md`,
+			`${templates}/${lang}/quality-gates.md`,
+		];
+		for (const doc of docs) {
+			const text = read(doc);
+			const lists = docTagLists(text);
+			if (lists.length === 0)
+				fail(
+					`${doc}: names no TODO tag list; ${script} checks ${tags.join(", ")}`,
+				);
+			for (const list of lists.filter((found) => !sameTags(found, tags)))
+				fail(
+					`${doc}: lists the TODO tags ${list.join(", ")}, but ${script} checks ${tags.join(", ")}`,
+				);
+			if (!text.includes("#123"))
+				fail(
+					`${doc}: does not show the #123 issue reference todo-check accepts`,
+				);
+		}
+	}
+}
+
 checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
@@ -582,6 +647,7 @@ checkChangelog();
 checkRemediation();
 checkSuppressions();
 checkDiffCoverage();
+checkTodoTags();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);

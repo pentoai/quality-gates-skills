@@ -353,3 +353,61 @@ test("fails when a doc names another diff-cover version than verify.yml", () => 
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /typescript\.md: diff-cover 9\.0\.0 differs/);
 });
+
+const tsTodoCheck =
+	"skills/quality-gates/templates/typescript/scripts/todo-check.ts";
+const pyTodoCheck =
+	"skills/quality-gates/templates/python/scripts/check_todos.py";
+
+test("fails when a script checks a TODO tag the docs do not list", () => {
+	const result = runCheck(validFiles, {
+		[tsTodoCheck]: (text) =>
+			text.replace('"XXX", "HACK"]', '"XXX", "HACK", "BUG"]'),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/typescript\.md: lists the TODO tags TODO, FIXME, XXX, HACK, but .*todo-check\.ts checks TODO, FIXME, XXX, HACK, BUG/,
+	);
+	assert.match(result.stderr, /README\.md: lists the TODO tags/);
+});
+
+test("fails when a script drops a TODO tag the docs still list", () => {
+	const result = runCheck(validFiles, {
+		[pyTodoCheck]: (text) => text.replace(', "HACK")', ")"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/python\.md: lists the TODO tags TODO, FIXME, XXX, HACK, but .*check_todos\.py checks TODO, FIXME, XXX$/m,
+	);
+});
+
+test("fails when a doc's TODO tag list differs from the scripts", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/python/quality-gates.md": (text) =>
+			text.replace("`XXX` or `HACK`", "`XXX`, `HACK` or `BUG`"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/python\/quality-gates\.md: lists the TODO tags TODO, FIXME, XXX, HACK, BUG/,
+	);
+});
+
+test("fails when a script has no TAGS list", () => {
+	const result = runCheck(validFiles, {
+		[tsTodoCheck]: (text) => text.replace("const TAGS = ", "const LABELS = "),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /todo-check\.ts: no TAGS list found/);
+});
+
+test("fails naming TODO comments when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| TODO comments \| `todo-check: .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "TODO comments" has no row/);
+});

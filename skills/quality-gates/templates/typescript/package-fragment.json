@@ -14,9 +14,10 @@
 		"metrics:cccc": "node scripts/cccc-check.ts",
 		"metrics:file-length": "node scripts/file-length.ts",
 		"metrics:ts-directives": "node scripts/ts-directives.ts",
+		"metrics:todo-check": "node scripts/todo-check.ts",
 		"metrics:ratchet": "node scripts/metrics-ratchet.ts",
 		"metrics:deps": "depcruise src --config .dependency-cruiser.cjs",
-		"metrics:check": "pnpm metrics:fta --output-limit 10 && pnpm metrics:jscpd && pnpm metrics:cccc && pnpm metrics:file-length && pnpm metrics:ts-directives",
+		"metrics:check": "pnpm metrics:fta --output-limit 10 && pnpm metrics:jscpd && pnpm metrics:cccc && pnpm metrics:file-length && pnpm metrics:ts-directives && pnpm metrics:todo-check",
 		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm metrics:check && pnpm metrics:deps && pnpm lint:unused",
 		"prepare": "husky && node scripts/cccc-install.ts"
 	},

@@ -3,6 +3,25 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.13.0] - 2026-12-12
+
+- Both templates refuse a `TODO`, `FIXME`, `XXX` or `HACK` comment that does not name the
+  issue tracking it on the same line, as `#123` or an `http(s)://` link
+  (`TODO(#123): retry`). TypeScript: `scripts/todo-check.ts` (`pnpm metrics:todo-check`, in
+  `metrics:check`, so `verify`, the pre-commit hook and CI run it) reads `//` and `/* */`
+  comments in the JS and TS files git knows. Python: `scripts/check_todos.py` (the
+  `todo-check` pre-commit hook, and a named `todo check` step in `verify.yml`) reads `#`
+  comments with `tokenize`. Both check test files, skip the generated, build and agent folders
+  the file-length gate skips, print `path:line` per offence and exit 1, and have no config,
+  baseline or exclude list. Ruff's `TD` rules are not used: `TD003` looks for the link on the
+  next line and they reject `FIXME` and `XXX`, so the two languages would disagree.
+- `pnpm consistency` fails when the tag list in either script differs from a tag list in
+  SKILL.md, README.md, `calibration.md`, the language's reference or `quality-gates.md`.
+  `calibration.md` adds a measure row per language and a TODO comments remediation row (link
+  each existing TODO to an issue or remove it). The fixtures prove that a TODO, FIXME and HACK
+  without a reference are refused in a test file in each language, and that `TODO(#123):` and
+  a same-line URL commit.
+
 ## [0.12.0] - 2026-12-12
 
 - Both templates: CI fails a pull request whose changed lines are under-covered, even when the

@@ -38,7 +38,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/todo-check.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -282,6 +282,30 @@ then exits 1; it exits 2 when git cannot be read.
 once the error is gone, and the description says why the error is expected. On an existing
 codebase, list the directives with `references/calibration.md` §2, then fix or describe each
 one; do not exclude the files or turn the rule off.
+
+## TODO comments
+
+Agents leave `// TODO: handle errors` stubs that nobody tracks. `scripts/todo-check.ts`
+(`pnpm metrics:todo-check`, part of `metrics:check` and so of `verify`, the pre-commit hook and
+CI) refuses a comment that contains `TODO`, `FIXME`, `XXX` or `HACK` (upper case, as a whole
+word) unless the same line names the issue that tracks it: `#` followed by a number
+(`// TODO(#123): retry on timeout`) or an `http://` or `https://` link
+(`// FIXME https://github.com/org/repo/issues/9`). A reference on the next line does not
+count.
+
+It reads the JS and TS files git knows (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`,
+`.cjs`), test files included, and skips the same generated and build paths as the file-length
+gate: `.agents`, `.claude`, `_generated`, `generated`, `node_modules`, `dist`, `build`,
+`.next`, `coverage`, declarations (`*.d.ts`) and `*.generated.*` / `*.gen.*` files. It looks at
+`//` and `/* */` comments only, so a tag inside a string does not count. For each offence it
+prints `path:line` and the comment (`src/lib/a.ts:12: // TODO: handle errors`), then exits 1;
+it exits 2 when git cannot be read. It has no config, baseline or exclude list. The Python
+template ships `scripts/check_todos.py` with the same behaviour, so both languages accept the
+same comments (Ruff's `TD` rules look for the link on the next line and reject `FIXME` and
+`XXX` as tags).
+
+On an existing codebase, list the comments with `node scripts/todo-check.ts`, then link each
+one to an issue (open one when none exists) or do the work and delete the comment.
 
 ## Package manager
 
