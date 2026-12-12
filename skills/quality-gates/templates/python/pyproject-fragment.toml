@@ -18,6 +18,9 @@ extend-select = [
 	"BLE001",  # blind `except Exception`, which hides the failure it should surface
 	"ERA001",  # commented-out code; delete it, git keeps the history
 	"S101",    # assert in production code; python -O strips it, so raise a real error
+	"PGH003",  # bare `# type: ignore`; name the mypy code, `# type: ignore[attr-defined]`
+	"PGH004",  # bare `# noqa`; name the rule, `# noqa: E722`, so other findings still fail
+	"RUF100",  # `# noqa` that suppresses nothing; `--fix` removes it
 	"C90",     # cyclomatic complexity per function
 	"PLR0911", # too many return statements
 	"PLR0912", # too many branches

@@ -3,6 +3,21 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.10.0] - 2026-12-12
+
+- Both templates: refuse blanket and unexplained gate suppressions. Python: the Ruff rules
+  `PGH004` (bare `# noqa`), `PGH003` (bare `# type: ignore`) and `RUF100` (a `# noqa` that
+  suppresses nothing) are selected; `# noqa: E722  <why>` and `# type: ignore[attr-defined]`
+  are accepted. The `ruff-check` hook now runs `--fix --show-fixes`, so the unused `noqa` it
+  removes is named. TypeScript: Biome's `noTsIgnore` is an error with its fix off, so
+  `@ts-ignore` is refused instead of rewritten; the new `scripts/ts-directives.ts`
+  (`pnpm metrics:ts-directives`, in `metrics:check` and so in `verify`, the pre-commit hook
+  and CI) refuses `@ts-nocheck` and a `@ts-expect-error` with no description, printing
+  `path:line` for each. The gate tables, both references, both `quality-gates.md` and
+  `calibration.md` (measure commands and a Suppressions remediation row) describe the rules;
+  `pnpm consistency` fails when a suppression rule is in a template but not in the docs, or
+  the other way round; the fixtures prove each refusal and each accepted form.
+
 ## [0.9.0] - 2026-12-05
 
 - Releases: merging a `.claude-plugin/plugin.json` version bump to main runs the `release`

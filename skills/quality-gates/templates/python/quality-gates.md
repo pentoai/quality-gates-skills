@@ -10,6 +10,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Secrets | gitleaks (pinned in `.pre-commit-config.yaml`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `uv run ruff check --fix` and `uv run ruff format` | any Ruff error |
 | Slop patterns | `uv run ruff check` (`E722`, `BLE001`, `ERA001`, `S101`) | a bare or blind `except`, commented-out code, or an `assert` outside `tests/` |
+| Suppressions | `uv run ruff check` (`PGH003`, `PGH004`, `RUF100`) | a bare `# noqa` or `# type: ignore`, or a `# noqa` that suppresses nothing (`--fix` removes it) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` (the `test-skips` hook) | a `pytest.mark.skip`, `skipif` or `xfail`, or a `pytest.skip()` call, has no `reason=` |
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
@@ -43,6 +44,12 @@ Skipped test: make the test pass or delete it, never skip it to land a change; a
 silently stops testing. A skip stays only for what is not the test's fault (a platform, an
 optional dependency, a tracked bug), with `reason=` saying which. The TypeScript template
 refuses every skip because `it.skip` cannot carry a reason; pytest prints this one.
+
+Suppression: fix the finding, never silence it. A bare `# noqa` or `# type: ignore` is
+refused because it hides every rule on the line, including the next one; an unused `# noqa`
+is refused, and `ruff check --fix` deletes it. Where a suppression must stay, name the code
+and say why: `# noqa: E722  <why>`, `# type: ignore[attr-defined]  # <why>`. Never add the
+file to `per-file-ignores` or drop a code from `extend-select` to pass.
 
 gitleaks: when it prints `leaks found`, remove the secret, read it from the environment, and
 tell the user to rotate it; it was on disk and may be in a commit already. A false positive (a

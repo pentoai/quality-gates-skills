@@ -219,3 +219,60 @@ test("fails when a file-length template limit differs from the SKILL.md default"
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /file-length\.toml max-lines: found 900/);
 });
+
+const pyproject =
+	"skills/quality-gates/templates/python/pyproject-fragment.toml";
+const pythonReference = "skills/quality-gates/references/python.md";
+
+test("fails when a suppression code is dropped from the template but still documented", () => {
+	const result = runCheck(validFiles, {
+		[pyproject]: (text) => text.replace(/^\t"PGH004",.*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/python\.md: documents PGH004, which the template does not enable/,
+	);
+	assert.match(result.stderr, /README\.md: documents PGH004/);
+});
+
+for (const code of ["PGH003", "PGH004", "RUF100"]) {
+	test(`fails when the template selects ${code} but python.md does not name it`, () => {
+		const result = runCheck(validFiles, {
+			[pythonReference]: (text) => text.replaceAll(code, "a rule"),
+		});
+		assert.equal(result.status, 1);
+		assert.match(
+			result.stderr,
+			new RegExp(
+				`python\\.md: does not document ${code}, which the template enables`,
+			),
+		);
+	});
+}
+
+test("fails when biome.json no longer refuses @ts-ignore but the docs say it does", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/typescript/biome.json": (text) =>
+			text.replace(/"noTsIgnore": \{[^}]*\},\n\s*/, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /typescript\.md: documents noTsIgnore/);
+});
+
+test("fails when metrics:check no longer runs ts-directives but the docs say it does", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/typescript/package-fragment.json": (text) =>
+			text.replace(" && pnpm metrics:ts-directives", ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /quality-gates\.md: documents ts-directives/);
+});
+
+test("fails naming Suppressions when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) => text.replace(/^\| Suppressions \| Ruff .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Suppressions" has no row/);
+});

@@ -29,7 +29,9 @@ repos:
 
       - id: ruff-check
         name: ruff check (lint, import order, complexity)
-        entry: uv run ruff check --fix
+        # --show-fixes names each rule it fixed (an unused `noqa` is RUF100), so a refused commit
+        # says why the file changed.
+        entry: uv run ruff check --fix --show-fixes
         language: system
         types_or: [python, pyi]
         require_serial: true
