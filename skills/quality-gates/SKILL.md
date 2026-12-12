@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -20,6 +20,7 @@ secret, never lands.
 | `assert` in production code | (n/a) | Ruff `S101` (allowed in `tests/`) | 0 findings |
 | Types | `tsc --noEmit`, strict flags | mypy `strict = true` | 0 errors |
 | Tests and coverage | Vitest + `@vitest/coverage-v8` | pytest + pytest-cov | 85% in logic layers |
+| Diff coverage | diff-cover 12.0.0 via `uvx` on `coverage/lcov.info` against `origin/<base>` (PRs only, CI only) | diff-cover 12.0.0 via `uvx` on `coverage.xml` against `origin/<base>` (PRs only, CI only) | 80% of the changed lines; files excluded from coverage are skipped |
 | Focused tests | Biome `noFocusedTests` (`.only`) | (n/a: pytest has no `.only`) | 0 findings |
 | Skipped tests | Biome `noSkippedTests` (every skip) | `scripts/check_test_skips.py` (`skip`, `skipif`, `xfail` without `reason=`) | 0 findings |
 | Suppressions | Biome `noTsIgnore` (`@ts-ignore` refused); `pnpm metrics:ts-directives` (`scripts/ts-directives.ts`: `@ts-nocheck` refused, `@ts-expect-error` needs a description) | Ruff `PGH004` (bare `# noqa`), `PGH003` (bare `# type: ignore`), `RUF100` (unused `noqa`); `# noqa: E722` and `# type: ignore[attr-defined]` accepted | 0 findings |
@@ -116,6 +117,9 @@ All must be shown, not assumed:
    it finds is a live secret: tell the user to rotate it; see `references/calibration.md`).
 7. The dependency audit passes locally: `pnpm audit --prod --audit-level=high`, or the two
    commands of the `Dependency audit` step in the Python `verify.yml`. It is not in any hook.
+8. The tests write the report diff coverage reads: `coverage/lcov.info` after `pnpm test`,
+   `coverage.xml` after `uv run pytest`, both gitignored. The step itself runs on pull
+   requests only.
 
 ### 6. Report
 
@@ -213,7 +217,11 @@ to the standard of" another repo). It changes nothing until the user agrees to t
 - One `verify.yml` with two jobs, `typescript` and `python`, each taken from its template.
   Keep the jscpd new-clones step, and the gitleaks install and commit-scan steps, in one job
   only (the `python` job needs no gitleaks once its hook is dropped). Keep the dependency
-  audit step in both jobs: each audits its own lockfile.
+  audit step in both jobs: each audits its own lockfile. Keep the `Diff coverage` step in
+  both jobs too, each on its own report (the `python` job's with `working-directory` set to
+  the Python project). The threshold check reads each diff-cover command's `--fail-under` as
+  its own floor (`diff-cover.fail-under`, then `diff-cover#2.fail-under`), so lowering
+  either needs the `loosen-threshold` label.
 - A Python project in a subdirectory needs the hook entries adjusted: see
   `references/python.md`.
 
@@ -229,8 +237,12 @@ stay names its rule (`# noqa: E722`, `# type: ignore[attr-defined]`) or says why
 (`// @ts-expect-error <description>`). Raise a threshold only when
 the user asks, in its own commit, with the reason.
 
+A pull request also needs 80% of the lines it changes covered (the `Diff coverage` step, CI
+only): a total above the floor does not let new code go untested. Add tests for the lines it
+lists; lower 80 only when the repo owner asks.
+
 CI enforces that last rule. On every pull request, `verify.yml` compares each cap (complexity,
-FTA, cccc, file length) and floor (coverage) with the base branch and fails on one that was
+FTA, cccc, file length) and floor (coverage, diff coverage) with the base branch and fails on one that was
 loosened or removed, printing `file key: base -> head`. Tightening is always allowed, and a
 config that is new on the base (first adoption) passes. Only a person adds the
 `loosen-threshold` label that lets a loosening through with a warning; an agent never adds it.

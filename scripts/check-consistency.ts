@@ -10,7 +10,10 @@
  * 5. CHANGELOG.md has a heading for the plugin.json version;
  * 6. calibration.md has a complete remediation row for every gate in the README gate table;
  * 7. each suppression rule (Ruff PGH003, PGH004, RUF100; Biome noTsIgnore and the
- *    ts-directives script) is in its template exactly when the docs name it.
+ *    ts-directives script) is in its template exactly when the docs name it;
+ * 8. the diff coverage default (`--fail-under`) in both verify.yml files equals the Default
+ *    column in SKILL.md and README.md, and every `--fail-under=N` in calibration.md and the
+ *    other docs names the same value; diff-cover's version agrees wherever it is pinned.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -278,25 +281,30 @@ function checkVersions(): void {
 				fail(`${file}: cccc ${m[1]} differs from cccc-install.ts (${cccc})`);
 		}
 	}
-	checkPipAudit(docs);
+	checkUvxPin("pip-audit", [pyWorkflow], docs);
+	checkUvxPin("diff-cover", [pyWorkflow, tsWorkflow], docs);
 }
 
-/** The Python verify.yml pins pip-audit; every other mention names the same version. */
-function checkPipAudit(docs: string[]): void {
-	const workflow = `${templates}/python/github/workflows/verify.yml`;
-	const pinned = read(workflow).match(/pip-audit==(\d+\.\d+\.\d+)/)?.[1];
-	if (!pinned) {
-		fail(`${workflow}: no exact pip-audit pin (pip-audit==x.y.z)`);
-		return;
+const pyWorkflow = `${templates}/python/github/workflows/verify.yml`;
+const tsWorkflow = `${templates}/typescript/github/workflows/verify.yml`;
+
+/** `workflows` pin `tool==x.y.z` for uvx; every other mention names the same version. */
+function checkUvxPin(tool: string, workflows: string[], docs: string[]): void {
+	const pins = new Map<string, string>();
+	for (const workflow of workflows) {
+		const pinned = read(workflow).match(
+			new RegExp(`${tool}==(\\d+\\.\\d+\\.\\d+)`),
+		)?.[1];
+		if (pinned) pins.set(workflow, pinned);
+		else fail(`${workflow}: no exact ${tool} pin (${tool}==x.y.z)`);
 	}
+	const [first, pinned] = [...pins][0] ?? [];
+	if (!first || !pinned) return;
+	const mention = new RegExp(`${tool}(?:==| )v?(\\d+\\.\\d+\\.\\d+)`, "g");
 	for (const file of docs.filter((f) => /\.(md|ya?ml)$/.test(f))) {
-		for (const m of read(file).matchAll(
-			/pip-audit(?:==| )v?(\d+\.\d+\.\d+)/g,
-		)) {
+		for (const m of read(file).matchAll(mention)) {
 			if (m[1] !== pinned)
-				fail(
-					`${file}: pip-audit ${m[1]} differs from the Python verify.yml (${pinned})`,
-				);
+				fail(`${file}: ${tool} ${m[1]} differs from ${first} (${pinned})`);
 		}
 	}
 }
@@ -330,6 +338,47 @@ function checkGitleaks(): void {
 	if (distinct.size > 1) {
 		const list = [...versions].map(([file, v]) => `${file} ${v}`).join(", ");
 		fail(`gitleaks pins differ: ${list}`);
+	}
+}
+
+// 8. Diff coverage default.
+
+function checkDiffCoverage(): void {
+	const DEFAULT = 3;
+	const skillMd = `${skill}/SKILL.md`;
+	const expected = defaultOf(skillMd, "Diff coverage", DEFAULT)[0];
+	if (expected === undefined) {
+		fail(`${skillMd}: the Diff coverage row has no default`);
+		return;
+	}
+	expectEqual(
+		"README diff coverage default",
+		defaultOf("README.md", "Diff coverage", DEFAULT)[0],
+		expected,
+	);
+	const required = [
+		pyWorkflow,
+		tsWorkflow,
+		`${skill}/references/calibration.md`,
+	];
+	const docs = [
+		...required,
+		skillMd,
+		"README.md",
+		`${skill}/references/typescript.md`,
+		`${skill}/references/python.md`,
+		`${templates}/typescript/quality-gates.md`,
+		`${templates}/python/quality-gates.md`,
+	];
+	for (const file of docs) {
+		const found = [...read(file).matchAll(/--fail-under[= ](\d+)/g)];
+		if (found.length === 0 && required.includes(file))
+			fail(`${file}: no diff-cover --fail-under=N`);
+		for (const m of found)
+			if (Number(m[1]) !== expected)
+				fail(
+					`${file}: --fail-under=${m[1]} differs from the SKILL.md diff coverage default (${expected})`,
+				);
 	}
 }
 
@@ -532,6 +581,7 @@ checkIgnores();
 checkChangelog();
 checkRemediation();
 checkSuppressions();
+checkDiffCoverage();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);

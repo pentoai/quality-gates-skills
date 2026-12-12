@@ -276,3 +276,80 @@ test("fails naming Suppressions when its remediation row is missing", () => {
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /gate "Suppressions" has no row/);
 });
+
+const pyVerify =
+	"skills/quality-gates/templates/python/github/workflows/verify.yml";
+
+test("passes with the diff coverage default in every place", () => {
+	const result = runCheck(validFiles);
+	assert.equal(result.status, 0, result.stderr);
+});
+
+for (const workflow of [tsVerify, pyVerify]) {
+	test(`fails when ${workflow} has another diff-cover --fail-under than SKILL.md`, () => {
+		const result = runCheck(validFiles, {
+			[workflow]: (text) => text.replace("--fail-under=80", "--fail-under=70"),
+		});
+		assert.equal(result.status, 1);
+		assert.ok(
+			result.stderr.includes(
+				`${workflow}: --fail-under=70 differs from the SKILL.md diff coverage default (80)`,
+			),
+			result.stderr,
+		);
+	});
+
+	test(`fails when ${workflow} has no diff-cover --fail-under`, () => {
+		const result = runCheck(validFiles, {
+			[workflow]: (text) => text.replace(" --fail-under=80", ""),
+		});
+		assert.equal(result.status, 1);
+		assert.ok(
+			result.stderr.includes(`${workflow}: no diff-cover --fail-under=N`),
+			result.stderr,
+		);
+	});
+}
+
+test("fails when the SKILL.md diff coverage default changes alone", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/SKILL.md": (text) =>
+			text.replace("| 80% of the changed lines", "| 75% of the changed lines"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/README diff coverage default: found 80, expected 75/,
+	);
+	assert.match(result.stderr, /verify\.yml: --fail-under=80 differs .*\(75\)/);
+});
+
+test("fails when calibration.md names another diff coverage default", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(
+				"coverage.xml --compare-branch=origin/main --fail-under=80",
+				"coverage.xml --compare-branch=origin/main --fail-under=60",
+			),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /calibration\.md: --fail-under=60 differs/);
+});
+
+test("fails naming Diff coverage when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| Diff coverage \| The `Diff coverage` step.*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Diff coverage" has no row/);
+});
+
+test("fails when a doc names another diff-cover version than verify.yml", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/references/typescript.md": (text) =>
+			text.replace(/diff-cover==\d+\.\d+\.\d+/, "diff-cover==9.0.0"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /typescript\.md: diff-cover 9\.0\.0 differs/);
+});

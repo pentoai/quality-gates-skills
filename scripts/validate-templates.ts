@@ -9,6 +9,10 @@
  *
  * And that each verify.yml runs the threshold check on pull requests, rerun when a label is
  * added or removed, so a pull request cannot loosen a threshold it breaks.
+ *
+ * And that each verify.yml runs pinned diff-cover on pull requests only, after the tests that
+ * write its coverage report, against `origin/$BASE_REF`, and that no hook runs it; the
+ * TypeScript workflow installs uv with a SHA-pinned setup-uv first.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -48,6 +52,19 @@ const thresholdChecks: Record<string, RegExp> = {
 		/python scripts\/check_thresholds\.py --base "\$BASE_SHA"/,
 };
 const PR_TYPES = ["opened", "synchronize", "labeled", "unlabeled"];
+
+/** The diff coverage step each verify.yml must have, and the step that writes its report. */
+const diffCover: Record<string, { report: string; tests: RegExp }> = {
+	"typescript/github/workflows/verify.yml": {
+		report: "coverage/lcov.info",
+		tests: /\bpnpm (?:verify|test)\b/,
+	},
+	"python/github/workflows/verify.yml": {
+		report: "coverage.xml",
+		tests: /\bpre-commit run\b|\buv run pytest\b/,
+	},
+};
+const SETUP_UV = /^astral-sh\/setup-uv@[0-9a-f]{40}$/;
 
 function walk(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -130,6 +147,68 @@ export function thresholdProblems(templates: string): string[] {
 	return problems;
 }
 
+type Step = { name?: unknown; uses?: unknown; run?: unknown; if?: unknown };
+
+/** Every step of every job in a workflow, in order. */
+function steps(workflow: string): Step[] {
+	const doc = parseYaml(workflow) as {
+		jobs?: Record<string, { steps?: Step[] }>;
+	} | null;
+	return Object.values(doc?.jobs ?? {}).flatMap((job) => job.steps ?? []);
+}
+
+function runOf(step: Step | undefined): string {
+	return typeof step?.run === "string"
+		? step.run.replaceAll("\\\n", " ").replaceAll(/ {2,}/g, " ")
+		: "";
+}
+
+/** Problems with the diff coverage step in each verify.yml and in the hooks. */
+export function diffCoverProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [file, { report, tests }] of Object.entries(diffCover)) {
+		const path = join(templates, file);
+		const all = steps(readFileSync(path, "utf8"));
+		const command = new RegExp(
+			`uvx --from diff-cover==\\d+\\.\\d+\\.\\d+ diff-cover ${report.replaceAll(".", "\\.")} --compare-branch="origin/\\$BASE_REF" --fail-under=\\d+`,
+		);
+		const at = all.findIndex((step) => command.test(runOf(step)));
+		if (at < 0) {
+			problems.push(
+				`${path}: no diff coverage step (expected ${command.source})`,
+			);
+			continue;
+		}
+		const step = all[at];
+		if (step?.if !== "github.event_name == 'pull_request'")
+			problems.push(
+				`${path}: the diff coverage step must run on pull_request only`,
+			);
+		if (!runOf(step).includes(`[ ! -f ${report} ]`))
+			problems.push(
+				`${path}: the diff coverage step does not fail with a message when ${report} is missing`,
+			);
+		const testsAt = all.findIndex((s) => s !== step && tests.test(runOf(s)));
+		if (testsAt < 0 || testsAt > at)
+			problems.push(
+				`${path}: the diff coverage step must come after the tests that write ${report}`,
+			);
+		const uv = all.findIndex((s) => SETUP_UV.test(String(s.uses ?? "")));
+		if (file.startsWith("typescript/") && (uv < 0 || uv > at))
+			problems.push(
+				`${path}: no SHA-pinned astral-sh/setup-uv step before the diff coverage step`,
+			);
+	}
+	for (const file of audits.hooks) {
+		const path = join(templates, file);
+		if (/\bdiff-cover\b/.test(uncommented(readFileSync(path, "utf8"))))
+			problems.push(
+				`${path}: runs diff-cover; it belongs in verify.yml only (a commit has no pull request base)`,
+			);
+	}
+	return problems;
+}
+
 function main(): number {
 	let checked = 0;
 	let failed = 0;
@@ -160,7 +239,10 @@ function main(): number {
 	const thresholds = thresholdProblems(roots[0] ?? "");
 	for (const problem of thresholds) console.error(problem);
 	console.log(`Threshold check placement: ${thresholds.length} problem(s).`);
-	return problems.length + thresholds.length > 0 ? 1 : 0;
+	const coverage = diffCoverProblems(roots[0] ?? "");
+	for (const problem of coverage) console.error(problem);
+	console.log(`Diff coverage placement: ${coverage.length} problem(s).`);
+	return problems.length + thresholds.length + coverage.length > 0 ? 1 : 0;
 }
 
 if (process.argv[1] === import.meta.filename) process.exit(main());

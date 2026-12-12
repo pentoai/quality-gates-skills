@@ -13,9 +13,12 @@ Usage: python scripts/check_thresholds.py --base <ref> [--allow-loosen]
 | `pyproject.toml`   | `[tool.coverage.report] fail_under`                | floor     |
 | `pyproject.toml`   | `[tool.vulture] min_confidence`                    | cap       |
 | `file-length.toml` | `max-lines`                                        | cap       |
+| `.github/workflows/verify.yml` | `--fail-under` of each `diff-cover` command | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code:
-it is a cap, not a floor.
+it is a cap, not a floor. verify.yml is read as text: each diff-cover command's
+`--fail-under` is a floor, `diff-cover.fail-under` for the first, `diff-cover#2.fail-under`
+for the second.
 
 A cap may only go down and a floor only up; an equal or stricter value passes. A loosened
 value, or a key on the base that is gone from the working tree, prints `file key: base ->
@@ -25,6 +28,7 @@ config that cannot be parsed, or a base ref that cannot be read, exits 1: never 
 change as a GitHub `::warning::` and exits 0.
 """
 
+import re
 import subprocess
 import sys
 import tomllib
@@ -32,6 +36,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 Direction = Literal["cap", "floor"]
+WORKFLOW = ".github/workflows/verify.yml"
 
 
 class Threshold(NamedTuple):
@@ -48,6 +53,10 @@ THRESHOLDS = [
     Threshold("pyproject.toml", "tool.vulture", "min_confidence", "cap"),
     Threshold("file-length.toml", "", "max-lines", "cap"),
 ]
+
+DIFF_COVER = re.compile(
+    r"""\bdiff-cover\b[^\n]*?--fail-under(?:=|\s+)["']?([^\s"';]*)"""
+)
 
 
 class CheckError(Exception):
@@ -81,7 +90,25 @@ def at_base(base: str, file: str) -> str | None:
     return shown.stdout
 
 
+def diff_cover_floors(text: str) -> dict[str, object]:
+    """The `--fail-under` of each diff-cover command, `\\` continuations joined.
+
+    Each is its own floor: `diff-cover.fail-under` for the first, `diff-cover#2.fail-under`
+    for the second (a repo with both languages runs one per job), and so on.
+    """
+    floors: dict[str, object] = {}
+    for n, raw in enumerate(DIFF_COVER.findall(re.sub(r"\\\r?\n", " ", text)), 1):
+        key = "diff-cover.fail-under" if n == 1 else f"diff-cover#{n}.fail-under"
+        try:
+            floors[key] = float(raw)
+        except ValueError:
+            floors[key] = raw  # value_of reports it as not a number
+    return floors
+
+
 def parse(file: str, text: str, side: str) -> dict[str, object]:
+    if file == WORKFLOW:
+        return diff_cover_floors(text)
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -106,9 +133,16 @@ def name(threshold: Threshold) -> str:
     return f"{threshold.table}.{threshold.key}" if threshold.table else threshold.key
 
 
+def thresholds_of(file: str, old: dict[str, object]) -> list[Threshold]:
+    """The thresholds of one file; the workflow has one floor per diff-cover command."""
+    if file == WORKFLOW:
+        return [Threshold(WORKFLOW, "", key, "floor") for key in old]
+    return [t for t in THRESHOLDS if t.file == file]
+
+
 def loosened(base: str) -> list[str]:
     changes: list[str] = []
-    files = dict.fromkeys(threshold.file for threshold in THRESHOLDS)
+    files = [*dict.fromkeys(threshold.file for threshold in THRESHOLDS), WORKFLOW]
     for file in files:
         before = at_base(base, file)
         if before is None:
@@ -126,7 +160,7 @@ def loosened(base: str) -> list[str]:
             if path.exists()
             else {}
         )
-        for threshold in (t for t in THRESHOLDS if t.file == file):
+        for threshold in thresholds_of(file, old):
             was = value_of(old, threshold, base)
             if was is None:
                 continue

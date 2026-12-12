@@ -30,6 +30,7 @@ TypeScript:
 | jscpd | `pnpm exec jscpd .` | the "Total" duplication % |
 | cccc | `node scripts/cccc-check.ts` | `cognitive max`, `cyclomatic max` in the summary line |
 | Coverage | `pnpm exec vitest run --coverage` with `thresholds` removed | lines and functions % per area |
+| Diff coverage | `pnpm test`, then `uvx --from diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch=origin/main --fail-under=80` on a branch | the "Coverage" % and each file's missing lines |
 | knip | `pnpm lint:unused` | each finding |
 | Focused and skipped tests | `pnpm exec biome lint --only=suspicious/noFocusedTests --only=suspicious/noSkippedTests --max-diagnostics=none` | each finding |
 | Suppressions | `pnpm exec biome lint --only=suspicious/noTsIgnore --max-diagnostics=none` and `node scripts/ts-directives.ts` | each finding and each `path:line` |
@@ -46,6 +47,7 @@ Python:
 | Cyclomatic complexity and size | `uv run ruff check --select C901,PLR0911,PLR0912,PLR0913,PLR0915 --exit-zero --output-format concise` | the highest value in each `(n > limit)` |
 | jscpd | `uv run pre-commit run jscpd --all-files` | the "Total" duplication % |
 | Coverage | `uv run pytest --cov-fail-under=0` | total and per-file % |
+| Diff coverage | `uv run pytest`, then `uvx --from diff-cover==12.0.0 diff-cover coverage.xml --compare-branch=origin/main --fail-under=80` on a branch | the "Coverage" % and each file's missing lines |
 | File length | `uv run python scripts/check_file_length.py --json` | the first entry's `lines` (files are sorted longest first) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` | each `file:line` it lists |
 | Suppressions | `uv run ruff check --select PGH003,PGH004,RUF100 --no-fix --exit-zero --output-format concise` | each `file:line` and its code |
@@ -92,6 +94,11 @@ Python:
   and `thresholds` in Vitest, `[tool.coverage.run] source` in Python. A codebase with no tests
   starts with the include pointing at the folder the user wants tested first and a floor of 0,
   raised as tests land; do not gate UI components by unit coverage.
+- **Diff coverage:** the default is 80% of the lines each pull request changes, and it needs
+  no calibration: it measures only new and edited lines, so existing untested code never fails
+  it, and files excluded from coverage are skipped. Keep 80 even when the total floor is
+  lower. Lower it only when the repo owner asks (a repo where most changes touch code that
+  is hard to unit test), in its own commit with the reason; never to land a change.
 - **knip, vulture:** fix real dead code. For a false positive (a file loaded by a framework, a
   handler registered by a decorator, a name called by reflection), add it to knip's `entry` or
   `ignore`, or to vulture's `ignore_decorators`, `ignore_names` or `exclude`. Unused
@@ -199,6 +206,7 @@ with the reason (§3 and §4 above).
 | `assert` in production code | Ruff `S101`: `python -O` strips asserts, so the check can vanish | Raise a real error (`ValueError`, `TypeError`) or narrow the type with an `isinstance` check; keep `assert` in `tests/` | `# noqa: S101` in `src/`, widening the `tests/**` exemption or removing `S101` |
 | Types | `tsc` or mypy reports an error | Fix the type at its source; narrow with a type guard | `any`, `as` casts, a `@ts-expect-error` or `# type: ignore[code]` added to land a change, or relaxing `strict` |
 | Tests and coverage | A test fails, or coverage drops below the floor | Fix the code, or add tests for the logic you changed | Lowering the floor, deleting the test or growing `omit` / `exclude` |
+| Diff coverage | The `Diff coverage` step prints `Failure. Coverage is below 80%.` and `src/lib/billing.ts (25.0%): Missing lines 5-7` for each file, or `coverage/lcov.info is missing` / `coverage.xml is missing` | Add tests that run the listed lines; delete changed code no test needs. A missing report means the `lcov` reporter or `--cov-report=xml` was dropped: put it back | Lowering `--fail-under=80`, moving the file out of `coverage.include` / `source` or into `exclude` / `omit`, `continue-on-error`, dropping the step, or tests that run the lines without asserting anything |
 | Focused tests | Biome `lint/suspicious/noFocusedTests`: `Don't focus the test.` on an `it.only`, `describe.only` or `test.only`, so the rest of the suite stopped running | Remove `.only` and run the whole suite; fix what the other tests now report | A `biome-ignore` comment, turning the rule off, or moving the other tests out of the suite |
 | Skipped tests | Biome `lint/suspicious/noSkippedTests`: `Don't disable tests.` on an `it.skip`, `describe.skip` or `xit`; or `check_test_skips.py`: `tests/test_x.py:6: pytest.mark.skip has no reason=` (also `skipif`, `xfail`, `pytest.skip()`) | Make the test pass or delete it, never skip it. In Python only, a skip about the environment (a platform, an optional dependency) or a tracked bug stays, with `reason=` saying so | Skipping a failing test to land a change, a vague `reason="flaky"`, commenting the test out, a new `biome-ignore` comment, or removing the rule or the `test-skips` hook |
 | Suppressions | Ruff `PGH004` `Use specific rule codes when using noqa`, `PGH003` `Use specific rule codes when ignoring type issues` or `RUF100` `Unused noqa directive`; Biome `lint/suspicious/noTsIgnore`; or `ts-directives: src/a.ts:4: @ts-expect-error has no description` (also `@ts-nocheck`) | Fix the finding the suppression hid. One that must stay names its rule and says why: `# noqa: E722  <why>`, `# type: ignore[attr-defined]  # <why>`, `// @ts-expect-error <why>`; delete an unused `noqa`. An adopting repo fixes or codes each existing bare suppression (list them with §2) before it commits the rules | Excluding files (`per-file-ignores`, `extend-exclude`, Biome `includes`) or removing `PGH003`, `PGH004`, `RUF100`, `noTsIgnore` or `metrics:ts-directives`; a description that says nothing (`// @ts-expect-error fix`) |

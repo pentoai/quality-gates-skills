@@ -51,6 +51,7 @@ instead of loosening it.
 | `assert` in production code | | Ruff (`S101`; allowed in `tests/`) | 0 findings |
 | Types | `tsc`, strict flags | [mypy](https://mypy-lang.org), strict | 0 errors |
 | Tests and coverage | [Vitest](https://vitest.dev) | [pytest](https://pytest.org) + pytest-cov | 85% in logic layers |
+| Diff coverage | [diff-cover](https://github.com/Bachmann1234/diff_cover) on `coverage/lcov.info`, on PRs in CI only | diff-cover on `coverage.xml`, the same | 80% of the changed lines; files excluded from coverage are skipped |
 | Focused tests | Biome (`noFocusedTests`: `.only`) | | 0 findings |
 | Skipped tests | Biome (`noSkippedTests`: every `.skip`, `xit`) | `check_test_skips.py` (skip, skipif, xfail need `reason=`) | 0 findings |
 | Suppressions | Biome (`noTsIgnore`: `@ts-ignore` refused), `ts-directives.ts` (`@ts-nocheck` refused; `@ts-expect-error` needs a description) | Ruff (`PGH004`, `PGH003`: bare `noqa` and `type: ignore` refused, coded forms accepted; `RUF100`: unused `noqa` refused) | 0 findings |
@@ -138,7 +139,7 @@ Node 24, pnpm, uv and the gitleaks version pinned in the hook templates. Run it 
 open a pull request; a template change that breaks it is not ready.
 
 `pnpm pins` reports which pins in `skills/quality-gates/templates` and `.github/workflows`
-are older than the latest release: npm devDependencies, jscpd, the cccc and gitleaks versions, pip-audit (on PyPI) and
+are older than the latest release: npm devDependencies, jscpd, the cccc and gitleaks versions, pip-audit and diff-cover (on PyPI) and
 GitHub Actions pinned by SHA. A gitleaks pin that is not an exact version (`latest`, `v8`) shows as `unparsed`. It
 prints a table of pin, file:line, pinned version, latest version and status (`ok`,
 `outdated`, `unknown` or `unparsed`). It is report-only and is not part of `pnpm check` or

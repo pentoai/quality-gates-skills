@@ -24,8 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # jscpd builds its baseline from origin/main, gitleaks scans the new commits and the
-          # threshold check reads the base commit, so the history must be present.
+          # jscpd builds its baseline from origin/main, gitleaks scans the new commits, the
+          # threshold check reads the base commit and diff-cover diffs against origin/<base>, so
+          # the history and the base branch must be present.
           fetch-depth: 0
 
       # gitleaks: the binary is pinned by version and checksum (linux x64). Update both together
@@ -89,6 +90,30 @@ jobs:
       # `@ts-nocheck` or an undescribed `@ts-expect-error` fails here.
       - name: pnpm verify
         run: pnpm verify
+
+      # uv runs diff-cover below.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        if: github.event_name == 'pull_request'
+
+      # Diff coverage: the lines this pull request changes must be at least 80% covered, so new
+      # code cannot hide behind a total that stays above the vitest.config.ts floor. diff-cover
+      # reads coverage/lcov.info (the lcov reporter in vitest.config.ts, written by `pnpm test`
+      # in `pnpm verify` above) and diffs against origin/<base>. Files outside
+      # `coverage.include`, or in its `exclude`, are not in the report and are skipped, so a
+      # pull request that changes no covered file passes. On failure it lists each file with
+      # its missing lines. CI only, never a hook: a commit has no pull request base. Lower 80
+      # only when the repo owner asks, in its own commit; the threshold check reads it as a
+      # floor.
+      - name: Diff coverage
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ ! -f coverage/lcov.info ]; then
+            echo "::error::coverage/lcov.info is missing, so diff coverage cannot run. Keep \"lcov\" in coverage.reporter in vitest.config.ts."
+            exit 1
+          fi
+          uvx --from diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch="origin/$BASE_REF" --fail-under=80
 
       # Keep this step unless the host already builds every pull request (Vercel, Netlify).
       - name: pnpm build

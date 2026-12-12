@@ -14,6 +14,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Skipped tests | `uv run python scripts/check_test_skips.py` (the `test-skips` hook) | a `pytest.mark.skip`, `skipif` or `xfail`, or a `pytest.skip()` call, has no `reason=` |
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
+| Diff coverage | diff-cover on `coverage.xml` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
 | File length | `uv run python scripts/check_file_length.py` (the `file-length` hook; `file-length.toml`: `max-lines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `max-lines`; it prints each path, its line count and the limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -62,6 +63,11 @@ names (for a transitive one, upgrade what pulls it in). Allow-list an advisory o
 fixed version exists, never to land a change: add `--ignore-vuln <ID>` to the pip-audit line in
 `verify.yml` and write the ID and the reason in the comment above the step. When the step fails
 because the advisory service is unreachable, it is an outage, not a finding: rerun the job.
+
+Diff coverage: add tests that run the lines it lists, even when the total is above
+`fail_under`. Lower `--fail-under=80` only when the repo owner asks, in its own commit; never
+add a file to `omit` to pass. Reproduce it with `uv run pytest`, then `uvx --from
+diff-cover==12.0.0 diff-cover coverage.xml --compare-branch=origin/main`.
 
 After a change that improved a metric, run `uv run pytest`, then
 `uv run python scripts/metrics_ratchet.py`. It reads the highest complexipy complexity, the

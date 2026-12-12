@@ -318,7 +318,7 @@ describe("check-pins", () => {
 				`"${floating}" should be unparsed`,
 			);
 			assert.ok(
-				!found.some((item) => isPin(item) && item.kind === "pypi"),
+				!found.some((item) => isPin(item) && item.name === "pip-audit"),
 				`"${floating}" still reads as a pip-audit pin`,
 			);
 		}
@@ -329,10 +329,73 @@ describe("check-pins", () => {
 		const pins = parsePins(
 			file,
 			readFileSync(join(templates, file), "utf8"),
-		).filter((item): item is Pin => isPin(item) && item.kind === "pypi");
+		).filter((item): item is Pin => isPin(item) && item.name === "pip-audit");
 		assert.equal(pins.length, 1);
-		assert.equal(pins[0]?.name, "pip-audit");
+		assert.equal(pins[0]?.kind, "pypi");
 		assert.match(pins[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
+	});
+
+	test("both verify.yml templates pin diff-cover to the same exact version", () => {
+		const pins = ["python", "typescript"].flatMap((lang) => {
+			const file = `${lang}/github/workflows/verify.yml`;
+			const found = parsePins(
+				file,
+				readFileSync(join(templates, file), "utf8"),
+			);
+			assert.deepEqual(
+				found.filter((item) => !isPin(item)),
+				[],
+				`nothing in ${file} is unparsed`,
+			);
+			return found.filter(
+				(item): item is Pin => isPin(item) && item.name === "diff-cover",
+			);
+		});
+		assert.equal(pins.length, 2);
+		assert.ok(pins.every((pin) => pin.kind === "pypi"));
+		assert.equal(new Set(pins.map((pin) => pin.version)).size, 1);
+		assert.match(pins[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
+	});
+
+	test("the diff-cover pin is looked up on PyPI and compared", async () => {
+		const dir = project({
+			"t/github/workflows/verify.yml":
+				"        run: |\n          uvx --from diff-cover==11.0.0 diff-cover coverage.xml --fail-under=80\n",
+		});
+		const pypi = (async (url: string) =>
+			url === "https://pypi.org/pypi/diff-cover/json"
+				? Response.json({ info: { version: "12.0.0" } })
+				: new Response("{}", { status: 404 })) as typeof fetch;
+		const { out } = await report(dir, { fetch: pypi, token: undefined });
+		assert.match(
+			rowFor(out, "diff-cover") ?? "",
+			/verify\.yml:2\s+11\.0\.0\s+12\.0\.0\s+outdated/,
+		);
+	});
+
+	test("a diff-cover pin replaced by a tag or no version is unparsed", () => {
+		const file = "typescript/github/workflows/verify.yml";
+		const content = readFileSync(join(templates, file), "utf8");
+		for (const floating of [
+			"uvx diff-cover",
+			"uvx diff-cover@latest",
+			"uvx --from diff-cover>=9 diff-cover",
+		]) {
+			const changed = content.replace(
+				/uvx --from diff-cover==\d+\.\d+\.\d+ diff-cover/,
+				floating,
+			);
+			assert.notEqual(changed, content);
+			const found = parsePins(file, changed);
+			assert.ok(
+				found.some((item) => !isPin(item) && /diff-cover/.test(item.text)),
+				`"${floating}" should be unparsed`,
+			);
+			assert.ok(
+				!found.some((item) => isPin(item) && item.name === "diff-cover"),
+				`"${floating}" still reads as a diff-cover pin`,
+			);
+		}
 	});
 
 	test("the release workflow is scanned and every action in it is pinned by SHA", () => {

@@ -14,20 +14,45 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 
 const templateDir = join(
 	import.meta.dirname,
 	"../skills/quality-gates/templates/typescript",
 );
+const WORKFLOW = ".github/workflows/verify.yml";
 const CONFIGS = [
 	"fta.json",
 	"cccc.toml",
 	"file-length.json",
 	"biome.json",
 	"vitest.config.ts",
+	WORKFLOW,
 ];
+
+/** The template a config is copied from: `github/` becomes `.github/` in the target. */
+const SECOND_JOB =
+	'  python:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Diff coverage\n        working-directory: backend\n        run: |\n          uvx --from diff-cover==12.0.0 diff-cover coverage.xml \\\n            --compare-branch="origin/$BASE_REF" --fail-under=80\n';
+
+/** Every template config, with a second (Python) job's diff coverage step in verify.yml. */
+function twoJobs(): Record<string, string> {
+	return Object.fromEntries(
+		CONFIGS.map((file) => {
+			const text = readFileSync(template(file), "utf8");
+			return [file, file === WORKFLOW ? text + SECOND_JOB : text];
+		}),
+	);
+}
+
+function template(file: string): string {
+	return join(templateDir, file.replace(/^\.github\//, "github/"));
+}
+
+function write(root: string, file: string, text: string): void {
+	mkdirSync(dirname(join(root, file)), { recursive: true });
+	writeFileSync(join(root, file), text);
+}
 const roots: string[] = [];
 
 after(() => {
@@ -47,20 +72,17 @@ function repo(base?: Record<string, string>): string {
 	git(root, "config", "user.email", "test@example.com");
 	git(root, "config", "user.name", "Test");
 	mkdirSync(join(root, "scripts"));
-	copyFileSync(
-		join(templateDir, "scripts/thresholds-check.ts"),
-		join(root, "scripts/thresholds-check.ts"),
-	);
+	for (const script of ["thresholds-check.ts", "thresholds-configs.ts"])
+		copyFileSync(
+			join(templateDir, "scripts", script),
+			join(root, "scripts", script),
+		);
 	const files =
 		base ??
 		Object.fromEntries(
-			CONFIGS.map((file) => [
-				file,
-				readFileSync(join(templateDir, file), "utf8"),
-			]),
+			CONFIGS.map((file) => [file, readFileSync(template(file), "utf8")]),
 		);
-	for (const [file, text] of Object.entries(files))
-		writeFileSync(join(root, file), text);
+	for (const [file, text] of Object.entries(files)) write(root, file, text);
 	git(root, "add", "-A");
 	git(root, "commit", "-q", "-m", "base");
 	return root;
@@ -126,6 +148,12 @@ describe("loosened thresholds fail", () => {
 			"lines: 80",
 			'vitest.config.ts thresholds."src/lib/**".lines: 85 -> 80',
 		],
+		[
+			WORKFLOW,
+			"--fail-under=80",
+			"--fail-under=70",
+			`${WORKFLOW} diff-cover.fail-under: 80 -> 70`,
+		],
 	];
 	for (const [file, from, to, line] of cases) {
 		test(`${line}`, () => {
@@ -171,6 +199,9 @@ describe("tightened or unchanged thresholds pass", () => {
 		edit(root, "vitest.config.ts", (text) =>
 			text.replace("lines: 85, functions: 85", "lines: 90, functions: 92"),
 		);
+		edit(root, WORKFLOW, (text) =>
+			text.replace("--fail-under=80", "--fail-under 90"),
+		);
 		const result = run(root);
 		assert.equal(result.status, 0, result.stdout + result.stderr);
 	});
@@ -215,6 +246,45 @@ describe("removed keys fail", () => {
 		);
 	});
 
+	test("each diff-cover command is its own floor (one job per language)", () => {
+		const root = repo(twoJobs());
+		edit(root, WORKFLOW, (text) =>
+			text.replace(/--fail-under=80(?![\s\S]*--fail-under)/, "--fail-under=70"),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> 70`,
+		);
+	});
+
+	test("the second job's diff coverage step dropped", () => {
+		const root = repo(twoJobs());
+		edit(root, WORKFLOW, (text) =>
+			text.slice(0, text.indexOf("  python:\n    runs-on")),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover#2.fail-under: 80 -> (removed)`,
+		);
+	});
+
+	test("the diff coverage step dropped from verify.yml", () => {
+		const root = repo();
+		edit(root, WORKFLOW, (text) =>
+			text.replace(/^ *uvx --from diff-cover.*\n/m, ""),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stdout.trim(),
+			`${WORKFLOW} diff-cover.fail-under: 80 -> (removed)`,
+		);
+	});
+
 	test("a coverage glob renamed away", () => {
 		const root = repo();
 		edit(root, "vitest.config.ts", (text) =>
@@ -248,6 +318,16 @@ describe("unparseable configs fail", () => {
 		assert.match(result.stderr, /cccc\.toml: unparseable/);
 	});
 
+	test("a diff-cover floor read from a variable", () => {
+		const root = repo();
+		edit(root, WORKFLOW, (text) =>
+			text.replace("--fail-under=80", '--fail-under="$FLOOR"'),
+		);
+		const result = run(root);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /verify\.yml: unparseable \(working tree/);
+	});
+
 	test("a coverage threshold read from a variable", () => {
 		const root = repo();
 		edit(root, "vitest.config.ts", (text) =>
@@ -271,7 +351,7 @@ describe("first adoption and the base ref", () => {
 	test("a config missing on the base passes with a notice", () => {
 		const root = repo({ "README.md": "x\n" });
 		for (const file of CONFIGS)
-			copyFileSync(join(templateDir, file), join(root, file));
+			write(root, file, readFileSync(template(file), "utf8"));
 		const result = run(root);
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(result.stdout, /fta\.json is not on main; first adoption/);
