@@ -226,9 +226,11 @@ It reads the Python files git knows (`.py`, `.pyi`), test files included, and sk
 generated and build paths as the file-length gate: `.agents`, `.claude`, `_generated`,
 `generated`, `migrations`, `.venv`, `build`, `dist` and protobuf stubs (`*_pb2.py`,
 `*_pb2.pyi`, `*_pb2_grpc.py`). It reads `#` comments with `tokenize`, so a tag in a string or
-docstring does not count. For each offence it prints `path:line` and the comment
-(`src/your_package/a.py:12: # TODO: handle errors`), then exits 1; it exits 2 when git or a
-file cannot be read. It has no config, baseline or exclude list.
+docstring does not count. A file `tokenize` rejects (a syntax error) does not stop the run: it
+gets a warning on stderr and is checked line by line from each `#` on, so it cannot hide a
+comment; a file that cannot be opened is skipped with a warning. For each offence it prints
+`path:line` and the comment on stderr (`src/your_package/a.py:12: # TODO: handle errors`),
+then exits 1; it exits 2 when git cannot be read. It has no config, baseline or exclude list.
 
 Ruff's `TD` and `FIX` rules are not used: `TD003` looks for the issue link on the line after
 the TODO and rejects `FIXME` and `XXX` outright, so the Python and TypeScript templates would

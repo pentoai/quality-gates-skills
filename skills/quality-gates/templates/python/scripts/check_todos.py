@@ -9,8 +9,12 @@ The files are the Python files git knows (tracked, plus untracked files that are
 ignored), test files included, outside generated code (migrations, protobuf stubs,
 `_generated`), virtualenvs, build output and installed agent skills.
 
+A file `tokenize` cannot read (a syntax error, a stray byte) is not skipped: it is warned
+about on stderr and checked line by line from each `#` on, so a broken file never blocks the
+other files and never hides a comment. A file that cannot be opened is skipped with a warning.
+
 Run by the `todo-check` pre-commit hook: `uv run python scripts/check_todos.py`. Exit 1 prints
-`path:line` for each comment without a reference; exit 2 means git or a file could not be
+`path:line` for each comment without a reference on stderr; exit 2 means git could not be
 read.
 """
 
@@ -69,38 +73,60 @@ def checked(path: str) -> bool:
     )
 
 
-def offences(path: str) -> Iterator[tuple[int, str]]:
+def untracked(text: str) -> bool:
+    return bool(TAG.search(text)) and not REFERENCE.search(text)
+
+
+def comments(source: str) -> Iterator[tuple[int, str]]:
+    """`#` comments from `tokenize`, so a `#` or a tag inside a string is left alone."""
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+
+
+def rough_comments(source: str) -> Iterator[tuple[int, str]]:
+    """Each line from its first `#` on: may check a string, never misses a comment."""
+    for number, line in enumerate(source.splitlines(), start=1):
+        if "#" in line:
+            yield number, line[line.index("#") :]
+
+
+def offences(path: str) -> list[tuple[int, str]]:
     try:
-        source = Path(path).read_text(encoding="utf-8")
-        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
-    except (OSError, UnicodeDecodeError, SyntaxError, tokenize.TokenError) as error:
-        raise TodoCheckError(f"{path}: cannot be read ({error})") from error
-    for token in tokens:
-        text = token.string
-        if (
-            token.type == tokenize.COMMENT
-            and TAG.search(text)
-            and not REFERENCE.search(text)
-        ):
-            yield token.start[0], text.strip()
+        source = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        print(f"todo-check: {path}: skipped, cannot be read ({error})", file=sys.stderr)
+        return []
+    try:
+        found = list(comments(source))
+    except (SyntaxError, tokenize.TokenError) as error:
+        print(
+            f"todo-check: {path}: cannot be tokenized ({error}); checked line by line",
+            file=sys.stderr,
+        )
+        found = list(rough_comments(source))
+    return [(line, text.strip()) for line, text in found if untracked(text)]
 
 
 def main() -> int:
     try:
         files = git_files()
-        found = [(path, *offence) for path in files for offence in offences(path)]
     except TodoCheckError as error:
         print(f"todo-check: {error}", file=sys.stderr)
         return 2
+    found = [(path, *offence) for path in files for offence in offences(path)]
     if not found:
         print(
             f"todo-check: {len(files)} file(s) checked, every tagged comment names an issue."
         )
         return 0
-    print(f"todo-check: {len(found)} comment(s) without an issue reference:")
+    print(
+        f"todo-check: {len(found)} comment(s) without an issue reference:",
+        file=sys.stderr,
+    )
     for path, line, text in found:
-        print(f"  {path}:{line}: {text}")
-    print(FIX)
+        print(f"  {path}:{line}: {text}", file=sys.stderr)
+    print(FIX, file=sys.stderr)
     return 1
 
 

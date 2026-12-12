@@ -296,9 +296,9 @@ assert_py_suppressions() { # <repo>
 }
 
 # TODO comments (scripts/todo-check.ts in `metrics:check`, scripts/check_todos.py in the
-# todo-check hook): a TODO, FIXME or HACK comment with no issue reference on its line is
-# refused with `path:line` named, and `TODO(#123):` and a same-line URL commit. Each case is a
-# test file, so tests are proven to be checked and coverage has no say.
+# todo-check hook): a TODO, FIXME, XXX or HACK comment with no issue reference on its line
+# is refused with `path:line` named, and `TODO(#123):` and a same-line URL commit. Each case
+# is a test file, so tests are proven to be checked and coverage has no say.
 TS_TODO_TEST='import { expect, it } from "vitest";
 
 it("adds two numbers", () => {
@@ -310,7 +310,7 @@ PY_TODO_TEST='def test_adds_two_numbers() -> None:
     assert sum([1, 1]) == 2'
 assert_todo_comments() { # <repo> <test file> <comment marker> <template> <comment line>
 	local repo="$1" file="$2" c="$3" template="$4" line="$5" tag
-	for tag in TODO FIXME HACK; do
+	for tag in TODO FIXME XXX HACK; do
 		assert_bad_commit_refused "$repo" "$file" "${template/@COMMENT@/$c $tag: handle errors}" \
 			"$file:$line: $c $tag: handle errors"
 	done
@@ -633,7 +633,7 @@ test_typescript() {
 	assert_bad_commit_refused "$repo" src/lib/skipped.test.ts "$TS_SKIPPED" noSkippedTests
 	step "typescript: @ts-ignore, @ts-nocheck and a bare @ts-expect-error are refused, a described one commits"
 	assert_ts_directives "$repo"
-	step "typescript: TODO, FIXME and HACK without an issue reference are refused, TODO(#123): and a URL commit"
+	step "typescript: TODO, FIXME, XXX and HACK without an issue reference are refused, TODO(#123): and a URL commit"
 	assert_todo_comments "$repo" src/lib/todo.test.ts // "$TS_TODO_TEST" 4
 	step "typescript: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"
@@ -679,7 +679,7 @@ test_python() {
 	assert_py_skips "$repo"
 	step "python: bare and unused suppressions are refused, coded ones commit"
 	assert_py_suppressions "$repo"
-	step "python: TODO, FIXME and HACK without an issue reference are refused, TODO(#123): and a URL commit"
+	step "python: TODO, FIXME, XXX and HACK without an issue reference are refused, TODO(#123): and a URL commit"
 	assert_todo_comments "$repo" tests/test_todo.py "#" "$PY_TODO_TEST" 2
 	step "python: a fake AWS key is refused by gitleaks, the file without it commits"
 	assert_secret_refused "$repo"

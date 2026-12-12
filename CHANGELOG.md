@@ -9,16 +9,19 @@ is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no he
   issue tracking it on the same line, as `#123` or an `http(s)://` link
   (`TODO(#123): retry`). TypeScript: `scripts/todo-check.ts` (`pnpm metrics:todo-check`, in
   `metrics:check`, so `verify`, the pre-commit hook and CI run it) reads `//` and `/* */`
-  comments in the JS and TS files git knows. Python: `scripts/check_todos.py` (the
-  `todo-check` pre-commit hook, and a named `todo check` step in `verify.yml`) reads `#`
-  comments with `tokenize`. Both check test files, skip the generated, build and agent folders
-  the file-length gate skips, print `path:line` per offence and exit 1, and have no config,
-  baseline or exclude list. Ruff's `TD` rules are not used: `TD003` looks for the link on the
+  comments in the JS and TS files git knows; it tells a regex literal from a division, and
+  checks text inside a string, template or regex literal from a `//` or `/*` on, so a backtick
+  in JSX text cannot hide a later comment. Python: `scripts/check_todos.py` (the `todo-check`
+  pre-commit hook, and a named `todo check` step in `verify.yml`) reads `#` comments with
+  `tokenize`, and checks a file it cannot tokenize line by line, with a warning, instead of
+  stopping the run. Both check test files, skip the generated, build and agent folders the
+  file-length gate skips, print `path:line` per offence on stderr and exit 1, skip an
+  unreadable path with a warning, and have no config, baseline or exclude list. Ruff's `TD` rules are not used: `TD003` looks for the link on the
   next line and they reject `FIXME` and `XXX`, so the two languages would disagree.
 - `pnpm consistency` fails when the tag list in either script differs from a tag list in
   SKILL.md, README.md, `calibration.md`, the language's reference or `quality-gates.md`.
   `calibration.md` adds a measure row per language and a TODO comments remediation row (link
-  each existing TODO to an issue or remove it). The fixtures prove that a TODO, FIXME and HACK
+  each existing TODO to an issue or remove it). The fixtures prove that a TODO, FIXME, XXX and HACK
   without a reference are refused in a test file in each language, and that `TODO(#123):` and
   a same-line URL commit.
 

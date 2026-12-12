@@ -10,6 +10,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,12 @@ const gates: Gate[] = [
 	},
 ];
 
-function run(gate: Gate, files: Record<string, string>, git = true) {
+function run(
+	gate: Gate,
+	files: Record<string, string>,
+	git = true,
+	links: Record<string, string> = {},
+) {
 	const root = mkdtempSync(join(tmpdir(), "todo-check-"));
 	roots.push(root);
 	if (git) spawnSync("git", ["init", "-q"], { cwd: root });
@@ -61,6 +67,9 @@ function run(gate: Gate, files: Record<string, string>, git = true) {
 	for (const [path, text] of Object.entries(files)) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		writeFileSync(join(root, path), text);
+	}
+	for (const [path, target] of Object.entries(links)) {
+		symlinkSync(target, join(root, path));
 	}
 	const [bin = "", ...args] = gate.command;
 	const result = spawnSync(bin, args, { cwd: root, encoding: "utf8" });
@@ -108,7 +117,7 @@ for (const gate of gates) {
 
 		test("ignores a tag in a string, lowercase todo and a longer word", () => {
 			const result = run(gate, {
-				[`src/a.${ext}`]: `x = "TODO: in a string ${c} FIXME"\n${c} todo, TODOS, HACKER\n`,
+				[`src/a.${ext}`]: `x = "TODO: in a string, FIXME too"\n${c} todo, TODOS, HACKER\n`,
 			});
 			assert.equal(result.status, 0, result.output);
 		});
@@ -142,6 +151,18 @@ for (const gate of gates) {
 			assert.equal(result.status, 0, result.output);
 		});
 
+		test("prints offences and the fix on stderr, the clean summary on stdout", () => {
+			const bad = run(gate, { [`src/a.${ext}`]: `${c} TODO: x\n` });
+			assert.equal(bad.status, 1, bad.output);
+			assert.match(bad.stderr, new RegExp(`src/a\\.${ext}:1: `));
+			assert.match(bad.stderr, /Do the work now/);
+			assert.equal(bad.stdout, "");
+			const good = run(gate, { [`src/a.${ext}`]: `${c} TODO(#1): x\n` });
+			assert.equal(good.status, 0, good.output);
+			assert.match(good.stdout, /file\(s\) checked/);
+			assert.equal(good.stderr, "");
+		});
+
 		test("exits 2 outside a git repository", () => {
 			const result = run(gate, { [`src/a.${ext}`]: "x = 1\n" }, false);
 			assert.equal(result.status, 2, result.output);
@@ -164,11 +185,97 @@ describe("typescript comments", () => {
 
 	test("counts lines after a multi-line template literal", () => {
 		const result = run(gate, {
-			"src/a.tsx": "const s = `a\n// TODO not a comment\nb`;\n// HACK real\n",
+			"src/a.tsx": "const s = `a\nTODO in text\nb`;\n// HACK real\n",
 		});
 		assert.equal(result.status, 1, result.output);
 		assert.match(result.output, /src\/a\.tsx:4: \/\/ HACK real/);
-		assert.doesNotMatch(result.output, /not a comment/);
+		assert.doesNotMatch(result.output, /TODO in text/);
+	});
+
+	test("a comment marker inside a literal is checked, so a literal never hides a comment", () => {
+		const result = run(gate, {
+			"src/a.ts": [
+				'const s = "see // TODO inside a string";',
+				"const t = `a",
+				"  // FIXME inside a template",
+				"  /* HACK opens a block",
+				"  XXX still in the block */ code after it",
+				"`;",
+				"",
+			].join("\n"),
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /src\/a\.ts:1: \/\/ TODO inside a string/);
+		assert.match(result.output, /src\/a\.ts:3: \/\/ FIXME inside a template/);
+		assert.match(result.output, /src\/a\.ts:4: \/\* HACK opens a block/);
+		assert.match(result.output, /src\/a\.ts:5: XXX still in the block/);
+	});
+
+	test("a backtick in a regex literal does not hide a later TODO", () => {
+		const result = run(gate, {
+			"src/a.ts": [
+				"export const fence = /`{3}/;",
+				"export const quote = /[\"']/g.test(x);",
+				"// TODO: after the regexes",
+				"export const done = `x`;",
+				"",
+			].join("\n"),
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /src\/a\.ts:3: \/\/ TODO: after the regexes/);
+	});
+
+	test("a backtick in JSX text does not hide a later TODO", () => {
+		const result = run(gate, {
+			"src/a.tsx": [
+				"export const Help = () => (",
+				"\t<p>",
+				"\t\tWrap code in a ` to format it.",
+				"\t\t{/* TODO: link the style guide */}",
+				"\t\t{/*",
+				"\t\t * FIXME: second note",
+				"\t\t */}",
+				"\t</p>",
+				");",
+				"// HACK: after the component",
+				"export const t = `x`;",
+				"",
+			].join("\n"),
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /src\/a\.tsx:4: .*TODO: link the style guide/);
+		assert.match(result.output, /src\/a\.tsx:6: .*FIXME: second note/);
+		assert.match(result.output, /src\/a\.tsx:10: .*HACK: after the component/);
+	});
+
+	test("a division is not read as a regex that hides a comment", () => {
+		const result = run(gate, {
+			"src/a.ts": [
+				"const half = total / 2; // TODO: round",
+				"const ratio = (a + b) / c / d; // FIXME: zero",
+				"const back = items[0] / 3; /* HACK */",
+				"",
+			].join("\n"),
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /src\/a\.ts:1: \/\/ TODO: round/);
+		assert.match(result.output, /src\/a\.ts:2: \/\/ FIXME: zero/);
+		assert.match(result.output, /src\/a\.ts:3: \/\* HACK \*\//);
+	});
+
+	test("a regex after return or a comma is read as a regex", () => {
+		const result = run(gate, {
+			"src/a.ts": [
+				"function f(s) {",
+				"\treturn /\\/\\//.test(s); // TODO: windows paths",
+				"}",
+				'g(1, /"/); // XXX: quotes',
+				"",
+			].join("\n"),
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /src\/a\.ts:2: \/\/ TODO: windows paths/);
+		assert.match(result.output, /src\/a\.ts:4: \/\/ XXX: quotes/);
 	});
 
 	test("a URL in a string does not hide a comment, and an apostrophe does not open a string", () => {
@@ -179,6 +286,17 @@ describe("typescript comments", () => {
 		assert.equal(result.status, 1, result.output);
 		assert.match(result.output, /src\/a\.js:1: \/\/ TODO fix/);
 		assert.match(result.output, /src\/a\.js:3: \/\/ XXX: x/);
+	});
+
+	test("a path git lists that is not a file is skipped, the rest still checked", () => {
+		const result = run(
+			gate,
+			{ "src/b.ts": "// TODO: x\n", "real/a.ts": "" },
+			true,
+			{ "src/link.ts": "../real" },
+		);
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.stderr, /src\/b\.ts:1:/);
 	});
 
 	test("skips declarations and .generated. files", () => {
@@ -216,10 +334,34 @@ describe("python comments", () => {
 		assert.equal(result.status, 0, result.output);
 	});
 
-	test("exits 2 naming a file that cannot be tokenized", () => {
-		const result = run(gate, { "src/a.py": 'x = """unterminated\n' });
-		assert.equal(result.status, 2, result.output);
-		assert.match(result.output, /src\/a\.py: cannot be read/);
+	test("a file that cannot be tokenized is warned about and does not block the others", () => {
+		const result = run(gate, {
+			"src/a.py": 'x = """unterminated\n',
+			"src/b.py": "# TODO: in a good file\n",
+		});
+		assert.equal(result.status, 1, result.output);
+		assert.match(
+			result.stderr,
+			/src\/a\.py: cannot be tokenized .*checked line by line/,
+		);
+		assert.match(result.stderr, /src\/b\.py:1: # TODO: in a good file/);
+	});
+
+	test("a file that cannot be tokenized is still checked line by line", () => {
+		const broken = run(gate, {
+			"src/a.py": "def f(:\n    pass  # FIXME: broken\n",
+		});
+		assert.equal(broken.status, 1, broken.output);
+		assert.match(broken.stderr, /src\/a\.py:2: # FIXME: broken/);
+		const clean = run(gate, { "src/a.py": "def f(:\n    pass  # see #12\n" });
+		assert.equal(clean.status, 0, clean.output);
+		assert.match(clean.stderr, /cannot be tokenized/);
+	});
+
+	test("a file that is not UTF-8 is still checked", () => {
+		const result = run(gate, { "src/a.py": "x = '\xff'  # TODO: bytes\n" });
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.stderr, /src\/a\.py:1: # TODO: bytes/);
 	});
 
 	test("its own template scans clean", () => {

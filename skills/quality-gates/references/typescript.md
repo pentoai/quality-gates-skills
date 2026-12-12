@@ -296,10 +296,15 @@ count.
 It reads the JS and TS files git knows (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`,
 `.cjs`), test files included, and skips the same generated and build paths as the file-length
 gate: `.agents`, `.claude`, `_generated`, `generated`, `node_modules`, `dist`, `build`,
-`.next`, `coverage`, declarations (`*.d.ts`) and `*.generated.*` / `*.gen.*` files. It looks at
-`//` and `/* */` comments only, so a tag inside a string does not count. For each offence it
-prints `path:line` and the comment (`src/lib/a.ts:12: // TODO: handle errors`), then exits 1;
-it exits 2 when git cannot be read. It has no config, baseline or exclude list. The Python
+`.next`, `coverage`, declarations (`*.d.ts`) and `*.generated.*` / `*.gen.*` files. It checks
+`//` and `/* */` comments, so a bare tag inside a string (`"TODO"`) does not count. It tells a
+regex literal from a division, but it cannot tell JSX text from code, so text inside a string,
+template or regex literal is checked from a `//` or `/*` on: a backtick in JSX text or a regex
+can never hide a later comment, and a literal that holds `// TODO` text needs a reference too.
+For each offence it prints `path:line` and the comment on stderr
+(`src/lib/a.ts:12: // TODO: handle errors`), then exits 1; it exits 2 when git cannot be
+read. A path it cannot read is skipped with a warning, and the other files are still checked.
+It has no config, baseline or exclude list. The Python
 template ships `scripts/check_todos.py` with the same behaviour, so both languages accept the
 same comments (Ruff's `TD` rules look for the link on the next line and reject `FIXME` and
 `XXX` as tags).
