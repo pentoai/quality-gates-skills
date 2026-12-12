@@ -2,6 +2,9 @@ name: verify
 
 on:
   pull_request:
+    # labeled and unlabeled rerun the job when a person adds or removes `loosen-threshold`,
+    # so the threshold check below sees the current labels.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -21,8 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # jscpd builds its baseline from origin/main and gitleaks scans the new commits, so the
-          # history must be present.
+          # jscpd builds its baseline from origin/main, gitleaks scans the new commits and the
+          # threshold check reads the base commit, so the history must be present.
           fetch-depth: 0
 
       # gitleaks: the binary is pinned by version and checksum (linux x64). Update both together
@@ -64,6 +67,22 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # A pull request may tighten a threshold, never loosen it: scripts/thresholds-check.ts compares
+      # each cap and floor with the base branch (fetched by fetch-depth: 0 above) and fails on a
+      # raised cap, a lowered floor or a removed key. A person, never an agent, adds the
+      # `loosen-threshold` label to allow a loosening on purpose; the step then warns instead.
+      - name: Thresholds not loosened
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LOOSEN_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'loosen-threshold') }}
+        run: |
+          if [ "$LOOSEN_LABEL" = true ]; then
+            node scripts/thresholds-check.ts --base "$BASE_SHA" --allow-loosen
+          else
+            node scripts/thresholds-check.ts --base "$BASE_SHA"
+          fi
 
       # Includes `pnpm metrics:deps`, `pnpm metrics:file-length` and `pnpm metrics:ts-directives`:
       # a circular or cross-layer import, a file over `maxLines` in file-length.json, a

@@ -3,6 +3,27 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.11.0] - 2026-12-12
+
+- Both templates: CI fails a pull request that loosens a quality-gate threshold.
+  `verify.yml` runs a `Thresholds not loosened` step on pull requests (types `opened`,
+  `synchronize`, `reopened`, `labeled`, `unlabeled`) that compares each threshold with the
+  base commit (`git show <base>:<file>`). TypeScript: `scripts/thresholds-check.ts` reads the
+  `fta.json` `score_cap`, the `cccc.toml` caps, `file-length.json` `maxLines`, Biome's
+  `maxAllowedComplexity` and function `maxLines` (caps), and the `vitest.config.ts` coverage
+  thresholds (floors). Python: `scripts/check_thresholds.py` reads `max-complexity-allowed`,
+  mccabe `max-complexity`, vulture `min_confidence` and `max-lines` (caps) and `fail_under`
+  (floor). vulture's `min_confidence` is a cap, since raising it hides findings. A raised
+  cap, a lowered floor or a removed key prints `file key: base -> head` and exits 1;
+  tightening passes; a config absent on the base passes with a notice (first adoption); an
+  unparseable config (`file: unparseable`) or an unreadable base ref exits 1. A
+  `loosen-threshold` label, added only by a person, turns each change into a
+  `::warning::` and passes. `validate-templates` fails when the step or the label triggers
+  are missing from a `verify.yml`. The fixtures prove that a loosened `score_cap`,
+  `fail_under`, `max-cognitive` and `max-lines` are refused and pass with `--allow-loosen`.
+  The references, `SKILL.md`, README, `calibration.md` and both `quality-gates.md` describe
+  the check.
+
 ## [0.10.0] - 2026-12-12
 
 - Both templates: refuse blanket and unexplained gate suppressions. Python: the Ruff rules

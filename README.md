@@ -61,6 +61,7 @@ instead of loosening it.
 | Dead code and dependencies | [knip](https://knip.dev) | [vulture](https://github.com/jendrikseipp/vulture), [deptry](https://deptry.com) | 0 findings |
 | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) on staged changes; CI scans the new commits | gitleaks | 0 findings |
 | Dependency audit | `pnpm audit --prod` in CI only | [pip-audit](https://github.com/pypa/pip-audit) on the locked production dependencies, in CI only | TS 0 high or critical, Python 0 known advisories |
+| Loosened thresholds | `thresholds-check.ts` compares every cap and floor with the PR's base | `check_thresholds.py`, the same | 0 raised caps or lowered floors; a person's `loosen-threshold` label turns them into warnings |
 | Git hooks | husky + lint-staged | [pre-commit](https://pre-commit.com) | every commit |
 | CI | GitHub Actions `verify.yml` | GitHub Actions `verify.yml` | every PR and push to `main` |
 | One command for everything | `pnpm verify` | `uv run pre-commit run --all-files` | |
@@ -110,11 +111,13 @@ skills/quality-gates/
   templates/
     typescript/             biome.json, vitest.config.ts, fta.json, cccc.toml, knip.json,
                             .dependency-cruiser.cjs, .jscpd.json, file-length.json, husky
-                            hooks, cccc, file-length and ratchet scripts, verify.yml,
+                            hooks, cccc, file-length, ratchet and threshold-check
+                            scripts, verify.yml,
                             AGENTS.md block
     python/                 pyproject.toml fragment (with import-linter contracts),
                             .pre-commit-config.yaml, .jscpd.json, file-length.toml,
-                            skip, file-length and ratchet scripts, verify.yml, AGENTS.md block
+                            skip, file-length, ratchet and threshold-check scripts,
+                            verify.yml, AGENTS.md block
 .claude-plugin/             Claude Code marketplace and plugin manifests
 ```
 

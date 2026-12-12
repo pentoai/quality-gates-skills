@@ -64,5 +64,11 @@ After a change that improved a metric, run `pnpm test`, then `pnpm metrics:ratch
 the FTA, cccc and file-length limits and raises the coverage floors to what the code measures,
 and never loosens one. Commit its change on its own.
 
+A pull request that loosens a threshold fails CI: the `Thresholds not loosened` step compares
+every cap and floor with the base branch and prints `file key: base -> head` for each one
+raised, lowered or removed. Tightening is always allowed, and a config new to the repo (first
+adoption) passes. The only override is the `loosen-threshold` label, and only a person adds it;
+never add it, or ask for it, to land your change.
+
 A threshold changes only on purpose, in its own commit that says why. Never bypass a hook with
 `--no-verify` to land a change; it is for emergencies, and CI still runs.
