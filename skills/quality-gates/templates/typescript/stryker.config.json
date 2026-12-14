@@ -1,0 +1,41 @@
+{
+	"$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+	"_comment": "Optional mutation testing (opt-in, not part of verify). Stryker changes the code in small ways and reruns the tests; a change no test notices is a gap coverage does not show. Run by .github/workflows/mutation.yml, weekly and on demand, on the changed files only. thresholds.break is the minimum score: raise it as tests improve, never lower it (calibration.md).",
+	"packageManager": "pnpm",
+	"testRunner": "vitest",
+	"plugins_comment": "Listed by name because pnpm does not put the runner next to @stryker-mutator/core, where Stryker looks for plugins.",
+	"plugins": ["@stryker-mutator/vitest-runner"],
+	"vitest": {
+		"configFile": "vitest.config.ts"
+	},
+	"tsconfigFile_comment": "Points at no file on purpose: Stryker rewrites the named tsconfig through the TypeScript API, which TypeScript 7 no longer has. Vitest strips types, so mutants still run. Set it to tsconfig.json on TypeScript 5 or 6 when the tsconfig extends a file outside the repo root.",
+	"tsconfigFile": "tsconfig.stryker-skip.json",
+	"mutate": [
+		"src/**/*.ts",
+		"src/**/*.tsx",
+		"!src/**/*.test.ts",
+		"!src/**/*.test.tsx",
+		"!src/**/*.d.ts"
+	],
+	"ignorePatterns": [
+		".agents",
+		".claude",
+		"coverage",
+		"dist",
+		"build",
+		".next",
+		"reports"
+	],
+	"reporters": ["clear-text", "progress", "html", "json"],
+	"htmlReporter": {
+		"fileName": "reports/mutation/mutation.html"
+	},
+	"jsonReporter": {
+		"fileName": "reports/mutation/mutation.json"
+	},
+	"thresholds": {
+		"high": 80,
+		"low": 60,
+		"break": 60
+	}
+}

@@ -1,0 +1,66 @@
+# Optional mutation testing (opt-in). mutmut changes the source in small ways (a `>` becomes
+# `>=`, a constant changes) and reruns the tests; a mutant no test catches is a gap that line
+# coverage does not show. It is slow, so it runs weekly and on demand, on the source files
+# changed since a base, and never in verify.yml or a pre-commit hook. It fails when the score
+# of the mutated files is under `[tool.mutation-score] min-score` in pyproject.toml.
+name: mutation
+
+on:
+  schedule:
+    # Mondays 04:17 UTC: the files changed on the default branch in the last 7 days.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Mutate the files changed since this ref (empty means the last 7 days)
+        required: false
+        default: ""
+      all:
+        description: Mutate every file in `source_paths` (calibration; slow)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  # A run takes long; a second one queues instead of cancelling the first.
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The changed files are diffed against a base commit, so the history must be present.
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+
+      # The `mutation` dependency group holds the pinned mutmut; `uv sync` alone skips it.
+      - run: uv sync --locked --group mutation
+
+      # scripts/check_mutation_score.py diffs against the base, runs mutmut on the changed
+      # files' mutants, prints the score and each surviving mutant, and fails under min-score.
+      - name: Mutation score
+        env:
+          BASE: ${{ inputs.base }}
+          ALL: ${{ inputs.all }}
+        run: |
+          if [ "$ALL" = true ]; then
+            uv run --group mutation python scripts/check_mutation_score.py --all
+            exit
+          fi
+          if [ -z "$BASE" ]; then
+            BASE=$(git rev-list -1 --before="7 days ago" HEAD)
+          fi
+          if [ -z "$BASE" ]; then
+            # History younger than 7 days: compare with the empty tree, so every file counts.
+            BASE=$(git hash-object -t tree /dev/null)
+          fi
+          uv run --group mutation python scripts/check_mutation_score.py --base "$BASE"

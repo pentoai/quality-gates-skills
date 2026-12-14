@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit) and a GitHub Actions verify workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit), a GitHub Actions verify workflow, and opt-in mutation testing (Stryker / mutmut) in a separate scheduled workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, to check whether the tests actually catch changes (mutation testing), or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -57,7 +57,8 @@ Read the reference for each language the repo uses before you change anything:
 - `references/python.md`: install, templates, framework notes, and variants (no uv, pyright,
   prek, a Python project in a subdirectory, slow hooks).
 - `references/calibration.md`: adopting the gates on a codebase that does not meet them yet,
-  the measure command per gate, and the ratchet that the audit uses.
+  the measure command per gate, the ratchet that the audit uses, and the optional mutation
+  score (§5).
 
 ## Workflow
 
@@ -205,6 +206,21 @@ to the standard of" another repo). It changes nothing until the user agrees to t
    in `file-length.toml`, and leaves an equal or stricter value unchanged. It is manual, not in
    `verify.yml`. When a measurement is missing or unparseable it exits 2, names it and leaves
    both files unchanged (see `references/python.md`, "Ratchet the thresholds").
+
+## Mutation testing (optional)
+
+Mutation testing shows whether the tests catch a change, which coverage cannot: Stryker
+(TypeScript) or mutmut (Python) changes the code in small ways and reruns the tests. It is
+not one of the gates above and not part of the default setup. Skip it unless the user asks
+for it, or the repo already has tests with meaningful coverage (the coverage floors met in
+the logic layers). On a repo with few tests it only measures their absence.
+
+When it applies, follow "Mutation testing (optional)" in the language's reference: pinned
+versions, a config template, and a separate `mutation.yml` that runs weekly and on demand on
+the files changed since a base, failing under a minimum score. Never add it to `verify`, a
+git hook or `verify.yml`; it is too slow for every commit. Measure the starting score and set
+the minimum as in `references/calibration.md` §5; the minimum only goes up. When the weekly
+run fails, add tests that kill the listed survivors; never lower the minimum to pass.
 
 ## Both languages in one repo
 
