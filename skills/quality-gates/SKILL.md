@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit), a GitHub Actions verify workflow, a pull request size limit (CI only), and opt-in mutation testing (Stryker / mutmut) in a separate scheduled workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, to check whether the tests actually catch changes (mutation testing), or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), dependencies a pull request adds that the registry does not have or that are not pinned (a new-deps script in each template, CI only), git hooks (husky + lint-staged / pre-commit), a GitHub Actions verify workflow, a pull request size limit (CI only), and opt-in mutation testing (Stryker / mutmut) in a separate scheduled workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, to check whether the tests actually catch changes (mutation testing), or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -33,6 +33,7 @@ secret, never lands.
 | Dependencies | knip | deptry | 0 findings |
 | Secrets | gitleaks on staged changes (husky); CI scans the PR's commits | gitleaks on staged changes (pre-commit); CI scans the PR's commits | 0 findings |
 | Dependency audit | `pnpm audit --prod --audit-level=high` (CI only) | pip-audit 2.10.1 via `uvx` on `uv export --no-default-groups` (CI only) | TS 0 high or critical, Python 0 known advisories |
+| New dependencies | `scripts/new-deps.ts --base` in `verify.yml` (PRs only, CI only): each dependency added to a `package.json`, looked up on npm | `scripts/check_new_deps.py --base` in `verify.yml` (PRs only, CI only): each dependency added to a `pyproject.toml`, looked up on PyPI | 0 packages or versions the registry does not have; 0 unpinned (TS exact `x.y.z`, Python `==x.y.z`) |
 | Loosened thresholds | `scripts/thresholds-check.ts --base` in `verify.yml` (PRs only) | `scripts/check_thresholds.py --base` in `verify.yml` (PRs only) | 0 raised caps or lowered floors; only a person adds the `loosen-threshold` label |
 | Pull request size | `scripts/pr-size.ts --base` (`pr-size.json`) in the `pr-size` job of `verify.yml` (PRs only, CI only) | `scripts/check_pr_size.py --base` (`pr-size.toml`) in the `pr-size` job of `verify.yml` (PRs only, CI only) | 500 changed lines (added plus deleted); lockfiles and generated paths excluded; only a person adds the `large-pr` label |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
@@ -57,6 +58,15 @@ config, `pr-size.json` (`maxLines`, `exclude`) or `pr-size.toml` (`max-lines`, `
 lists generated paths to leave out; lockfiles never count, and a pure rename counts 0. The
 threshold check reads the limit as a cap. Only a person adds the `large-pr` label that lets
 one large pull request through with a warning.
+
+The new dependency gate stops a package an agent made up, or a loose range, from landing. On
+a pull request, the `New dependencies` step in `verify.yml` lists every dependency added to a
+`package.json` or `pyproject.toml` against the merge base, looks each up on npm or PyPI, prints
+a table (also in the job summary) and fails when the package or its pinned version does not
+exist, or when it is not pinned the way the templates pin (TypeScript an exact `x.y.z`, as
+`pnpm add -E` writes; Python `==x.y.z`). It runs before the install, needs the network, and
+prints one line when no dependency is added. The pull request that adds the gates passes:
+the script is not on its base yet.
 
 Everything to copy is in `templates/typescript/` and `templates/python/` next to this file.
 Read the reference for each language the repo uses before you change anything:
@@ -248,6 +258,8 @@ run fails, add tests that kill the listed survivors; never lower the minimum to 
   the Python project). The threshold check reads each diff-cover command's `--fail-under` as
   its own floor (`diff-cover.fail-under`, then `diff-cover#2.fail-under`), so lowering
   either needs the `loosen-threshold` label.
+- Keep the `New dependencies` step in both jobs: the TypeScript one checks `package.json`
+  files, the Python one `pyproject.toml` files.
 - Keep one `pr-size` job, the TypeScript one with `pr-size.json` at the root: it counts the
   whole repo's diff. Add the Python generated paths (`**/migrations/**`, `**/*_pb2.py`) to its
   `exclude`, and drop the Python `pr-size` job and `pr-size.toml`.
@@ -276,6 +288,11 @@ A pull request also stays under 500 changed lines (the `pr-size` job, CI only), 
 generated paths excluded. When it fails, split the change into smaller pull requests that each
 do one thing and land them in order; never raise the limit, exclude source paths or add the
 `large-pr` label yourself.
+
+A dependency a pull request adds must exist on its registry and be pinned (the
+`New dependencies` step, CI only). When it fails, find the real package (or drop it and write
+the code), and pin it: `pnpm add -E name@x.y.z` or `uv add "name==x.y.z"`. Never switch to a
+range, a git or file dependency, or drop the step to pass.
 
 CI enforces that last rule. On every pull request, `verify.yml` compares each cap (complexity,
 FTA, cccc, file length, pull request size) and floor (coverage, diff coverage) with the base

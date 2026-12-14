@@ -3,6 +3,21 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.16.0] - 2026-12-14
+
+- Both `verify.yml` templates have a `New dependencies` step, on pull requests only and before
+  the install, that lists every dependency the pull request adds to a `package.json` or
+  `pyproject.toml` (against the merge base), looks each up on npm or PyPI and prints a table,
+  also in the job summary. It fails when the package or its pinned version does not exist, or
+  when it is not pinned the way the templates pin: TypeScript an exact `x.y.z`
+  (`scripts/new-deps.ts`), Python `==x.y.z` (`scripts/check_new_deps.py`, standard library
+  only). With no dependency added it prints one line; the pull request that adds the gates
+  passes. `--registry` / `--index-url` point it at a private registry.
+- README, SKILL.md, both references, both `quality-gates.md` blocks and the "Fixing a failing
+  gate" table document the gate. `pnpm test` covers both scripts in temp git repos against a
+  stub registry on localhost (a nonexistent package fails, a valid pinned one passes, ranges
+  fail), and `node scripts/validate-templates.ts` checks where each step runs.
+
 ## [0.15.0] - 2026-12-14
 
 - Both `verify.yml` templates have a `pr-size` job that fails a pull request adding plus

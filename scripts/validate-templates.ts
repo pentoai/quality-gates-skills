@@ -18,6 +18,9 @@
  * history, and runs the size check against the base with `--allow-large` only behind the
  * `large-pr` label.
  *
+ * And that each verify.yml runs the new dependency check on pull requests only, against the
+ * base, before the dependencies are installed, and that no hook runs it (it needs the network).
+ *
  * And that mutation testing stays opt-in: each mutation.yml runs only on a schedule or by
  * hand, and no verify.yml, git hook or package.json fragment runs Stryker or mutmut.
  */
@@ -222,6 +225,59 @@ export function diffCoverProblems(templates: string): string[] {
 	return problems;
 }
 
+/** The new dependency check in each verify.yml, and the install it must come before. */
+const newDeps: Record<string, { command: string; install: RegExp }> = {
+	"typescript/github/workflows/verify.yml": {
+		command: 'node scripts/new-deps.ts --base "$BASE_SHA"',
+		install: /\bpnpm install\b/,
+	},
+	"python/github/workflows/verify.yml": {
+		command: 'python3 scripts/check_new_deps.py --base "$BASE_SHA"',
+		install: /\buv sync\b/,
+	},
+};
+const BASE_SHA = `\${{ github.event.pull_request.base.sha }}`;
+
+/** Problems with the new dependency step in each verify.yml and in the hooks. */
+export function newDepsProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [file, { command, install }] of Object.entries(newDeps)) {
+		const path = join(templates, file);
+		const all = steps(readFileSync(path, "utf8"));
+		const at = all.findIndex((step) => runOf(step).includes(command));
+		if (at < 0) {
+			problems.push(`${path}: no step runs ${command}`);
+			continue;
+		}
+		const step = all[at];
+		if (step?.if !== "github.event_name == 'pull_request'")
+			problems.push(
+				`${path}: the new dependency step must run on pull_request only`,
+			);
+		if (!isRecord(step?.env) || step.env.BASE_SHA !== BASE_SHA)
+			problems.push(
+				`${path}: the new dependency step must set BASE_SHA to the pull request's base`,
+			);
+		const installAt = all.findIndex((s) => install.test(runOf(s)));
+		if (installAt >= 0 && installAt < at)
+			problems.push(
+				`${path}: the new dependency step must come before the install`,
+			);
+	}
+	for (const file of audits.hooks) {
+		const path = join(templates, file);
+		if (
+			/new-deps\.ts|check_new_deps\.py/.test(
+				uncommented(readFileSync(path, "utf8")),
+			)
+		)
+			problems.push(
+				`${path}: runs the new dependency check; it belongs in verify.yml only (it needs the network and a pull request base)`,
+			);
+	}
+	return problems;
+}
+
 /** The size check each verify.yml's `pr-size` job must run against the pull request's base. */
 const prSizeChecks: Record<string, string> = {
 	"typescript/github/workflows/verify.yml": "node scripts/pr-size.ts",
@@ -358,6 +414,9 @@ function main(): number {
 	const size = prSizeProblems(roots[0] ?? "");
 	for (const problem of size) console.error(problem);
 	console.log(`Pull request size placement: ${size.length} problem(s).`);
+	const deps = newDepsProblems(roots[0] ?? "");
+	for (const problem of deps) console.error(problem);
+	console.log(`New dependency check placement: ${deps.length} problem(s).`);
 	const mutation = mutationProblems(roots[0] ?? "");
 	for (const problem of mutation) console.error(problem);
 	console.log(`Mutation testing placement: ${mutation.length} problem(s).`);
@@ -366,6 +425,7 @@ function main(): number {
 		thresholds.length +
 		coverage.length +
 		size.length +
+		deps.length +
 		mutation.length;
 	return total > 0 ? 1 : 0;
 }

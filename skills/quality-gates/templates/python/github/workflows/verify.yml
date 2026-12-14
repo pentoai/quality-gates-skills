@@ -58,6 +58,18 @@ jobs:
           fi
           gitleaks git --log-opts="$range" --redact --verbose --no-banner
 
+      # Agents add packages that do not exist (a hallucinated name) or loose ranges. Lists the
+      # dependencies this pull request adds to any pyproject.toml, checks each on PyPI and
+      # fails on one PyPI does not have or one not pinned with `==`. Before `uv sync`, so a
+      # hallucinated name is named here and not in a resolver error. Prints one line when no
+      # dependency is added. Standard library only, so the runner's python3 runs it. CI only:
+      # it needs the network. A private index: add `--index-url <simple index url>`.
+      - name: New dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_new_deps.py --base "$BASE_SHA"
+
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true

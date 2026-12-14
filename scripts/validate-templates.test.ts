@@ -13,6 +13,7 @@ import {
 	auditProblems,
 	diffCoverProblems,
 	mutationProblems,
+	newDepsProblems,
 	prSizeProblems,
 	thresholdProblems,
 } from "./validate-templates.ts";
@@ -405,3 +406,69 @@ for (const [lang, workflow] of [
 		assert.match(problems[0] ?? "", /fetch-depth: 0/);
 	});
 }
+
+/** Drop the step named "New dependencies" and the comment lines just above it. */
+const NEW_DEPS_STEP =
+	/(?:^ {6}#.*\n)*^ {6}- name: New dependencies\n(?:^ {8,}.*\n)+\n/m;
+
+test("new dependencies: passes on the shipped templates", () => {
+	assert.deepEqual(newDepsProblems(templates), []);
+});
+
+for (const [lang, workflow, install] of [
+	["TypeScript", tsWorkflow, "      - run: pnpm install --frozen-lockfile\n"],
+	["Python", pyWorkflow, "      - run: uv sync --locked\n"],
+] as const) {
+	test(`new dependencies: fails when the ${lang} verify.yml has no step`, () => {
+		const problems = check(
+			{ [workflow]: (text) => text.replace(NEW_DEPS_STEP, "") },
+			newDepsProblems,
+		);
+		assert.equal(problems.length, 1, problems.join("\n"));
+		assert.match(
+			problems[0] ?? "",
+			/verify\.yml: no step runs .* --base "\$BASE_SHA"/,
+		);
+	});
+
+	test(`new dependencies: fails when the ${lang} step also runs on push`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace(/(- name: New dependencies\n) {8}if: .*\n/, "$1"),
+			},
+			newDepsProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${workflow}: the new dependency step must run on pull_request only`,
+		]);
+	});
+
+	test(`new dependencies: fails when the ${lang} step runs after the install`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) => {
+					const step = NEW_DEPS_STEP.exec(text)?.[0] ?? "";
+					assert.ok(step && text.includes(install));
+					return text.replace(step, "").replace(install, `${install}\n${step}`);
+				},
+			},
+			newDepsProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${workflow}: the new dependency step must come before the install`,
+		]);
+	});
+}
+
+test("new dependencies: fails when a hook runs the check", () => {
+	const problems = check(
+		{
+			"typescript/husky/pre-push": (text) =>
+				`${text}node scripts/new-deps.ts --base origin/main\n`,
+		},
+		newDepsProblems,
+	);
+	assert.equal(problems.length, 1, problems.join("\n"));
+	assert.match(problems[0] ?? "", /pre-push: runs the new dependency check/);
+});

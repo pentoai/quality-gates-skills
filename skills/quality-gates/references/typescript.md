@@ -39,7 +39,7 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
 | `pr-size.json` | `pr-size.json` | `exclude` for generated paths the defaults miss (API clients, snapshots); never source |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/globs.ts`, `scripts/pr-size.ts`, `scripts/ts-directives.ts`, `scripts/todo-check.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/globs.ts`, `scripts/pr-size.ts`, `scripts/new-deps.ts`, `scripts/ts-directives.ts`, `scripts/todo-check.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -225,6 +225,33 @@ default). A pull request exactly at the limit passes.
   `fetch-depth: 0` and installs nothing: Node runs the script directly.
 - To check a branch before opening the pull request:
   `node scripts/pr-size.ts --base origin/main`.
+
+## New dependencies (CI only)
+
+Agents add packages that do not exist (a hallucinated name, a typo of a real one) and loose
+ranges. On a pull request, the `New dependencies` step in `verify.yml` runs
+`node scripts/new-deps.ts --base <base sha>` before `pnpm install`.
+
+- It lists every `package.json` the pull request adds or changes (outside `node_modules`,
+  `.agents` and `.claude`) and compares its `dependencies`, `devDependencies` and
+  `optionalDependencies` with the merge base. A name that was not there is added; a changed
+  version of an existing dependency is not checked. `peerDependencies` are ranges by design
+  and are left out, and so is a `workspace:` package.
+- Each added dependency must be pinned exactly, as `pnpm add -E` writes it: `1.2.3` (a
+  prerelease such as `1.2.3-rc.1` too), or `npm:name@1.2.3` for an alias. `^`, `~`, `*`,
+  `latest`, `>=` and other ranges or tags fail, and so does a git, `github:`, `file:`,
+  `link:` or URL dependency.
+- It looks each one up on the registry (`https://registry.npmjs.org`, or `--registry <url>`
+  for a private one) and fails when the package does not exist or its pinned version was
+  never published.
+- It prints a table (Package, Spec, Manifest, Section, Registry, Pinned, Result) and writes
+  it to the job summary. With no dependency added it prints one line,
+  `new-deps: no dependencies added.`, and makes no request.
+- First adoption passes: when `scripts/new-deps.ts` is absent on the base, it prints a notice
+  and exits 0. A base ref, `package.json` or registry it cannot read exits 2; rerun the job
+  when the registry was down.
+- To check a branch before opening the pull request:
+  `node scripts/new-deps.ts --base origin/main`.
 
 ## Loosened thresholds (CI)
 

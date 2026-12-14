@@ -27,6 +27,7 @@ system Node when there is one and downloads one otherwise).
 | `scripts/check_file_length.py` | `scripts/check_file_length.py` | nothing |
 | `scripts/check_thresholds.py` | `scripts/check_thresholds.py` | nothing |
 | `scripts/check_pr_size.py` | `scripts/check_pr_size.py` | nothing |
+| `scripts/check_new_deps.py` | `scripts/check_new_deps.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
 | `scripts/check_todos.py` | `scripts/check_todos.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
@@ -333,6 +334,37 @@ default). A pull request exactly at the limit passes.
   languages in one repo" in `SKILL.md`).
 - To check a branch before opening the pull request:
   `python3 scripts/check_pr_size.py --base origin/main`.
+
+## New dependencies (CI only)
+
+Agents add packages that do not exist (a hallucinated name, a typo of a real one) and loose
+ranges. On a pull request, the `New dependencies` step in `verify.yml` runs
+`python3 scripts/check_new_deps.py --base <base sha>` before `uv sync`.
+
+- It lists every `pyproject.toml` the pull request adds or changes (outside `.venv`,
+  `node_modules`, `.agents` and `.claude`) and compares `[project] dependencies`,
+  `[project.optional-dependencies]`, `[dependency-groups]` and `[tool.uv] dev-dependencies`
+  with the merge base. Names are compared PEP 503 normalised (`Typing_Extensions` is
+  `typing-extensions`). A name that was not there is added; a changed version of an existing
+  dependency is not checked. A uv workspace member (`{ workspace = true }` in
+  `[tool.uv.sources]`) is left out.
+- Each added dependency must be pinned with `==x.y.z` (or `===`), as the templates pin
+  import-linter, pip-audit and diff-cover. `uv add` writes `>=` by default, so add new ones
+  with `uv add "name==x.y.z"`. `>=`, `~=`, `==1.*`, no version, a direct URL
+  (`name @ git+https://...`) and any other `[tool.uv.sources]` entry fail. Markers
+  (`; python_version < "3.12"`) and extras are allowed.
+- It looks each one up on PyPI's simple index (`https://pypi.org/simple`, or
+  `--index-url <url>` for a private PEP 691 index) and fails when the package does not exist
+  or its pinned version was never published.
+- It prints a table (Package, Spec, Manifest, Section, Registry, Pinned, Result) and writes it
+  to the job summary. With no dependency added it prints one line,
+  `new-deps: no dependencies added.`, and makes no request.
+- First adoption passes: when `scripts/check_new_deps.py` is absent on the base, it prints a
+  notice and exits 0 (the pull request that adds the gates adds the tools with `uv add`).
+  A base ref, `pyproject.toml` or index it cannot read exits 2; rerun the job when PyPI was
+  down. It uses the standard library only, so the runner's `python3` (3.11+) runs it.
+- To check a branch before opening the pull request:
+  `python3 scripts/check_new_deps.py --base origin/main`.
 
 ## Loosened thresholds (CI)
 
