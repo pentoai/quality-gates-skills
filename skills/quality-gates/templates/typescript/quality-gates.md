@@ -14,6 +14,7 @@ say a change is done.
 | Types | `pnpm typecheck` | any `tsc` error |
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | Diff coverage | diff-cover on `coverage/lcov.info` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
+| Pull request size | `node scripts/pr-size.ts --base origin/main` (`pr-size.json`; the `pr-size` job in `verify.yml`, pull requests only) | the pull request adds plus deletes more than `maxLines` lines; lockfiles and generated paths in `exclude` do not count |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
 | File length | `pnpm metrics:file-length` (`file-length.json`: `maxLines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `maxLines`; it prints each path, its line count and the limit |
 | Duplication | `pnpm metrics:jscpd` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -74,6 +75,12 @@ diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch=origin/main`.
 After a change that improved a metric, run `pnpm test`, then `pnpm metrics:ratchet`. It lowers
 the FTA, cccc and file-length limits and raises the coverage floors to what the code measures,
 and never loosens one. Commit its change on its own.
+
+Pull request size: a pull request over `maxLines` changed lines fails the `pr-size` job. Split
+the change into smaller pull requests that each do one thing (a refactor first, then the
+feature; one module at a time) and open them in order. Never raise `maxLines` in `pr-size.json`,
+add source paths to `exclude`, or add the `large-pr` label: only a person adds it, for a change
+that cannot be split.
 
 A pull request that loosens a threshold fails CI: the `Thresholds not loosened` step compares
 every cap and floor with the base branch and prints `file key: base -> head` for each one

@@ -22,9 +22,11 @@ system Node when there is one and downloads one otherwise).
 | `.pre-commit-config.yaml` | `.pre-commit-config.yaml` | nothing for the default layout; keep the `gitleaks` hook first |
 | `.jscpd.json` | `.jscpd.json` | `ignore` |
 | `file-length.toml` | `file-length.toml` | `exclude` for test or generated folders the defaults miss |
+| `pr-size.toml` | `pr-size.toml` | `exclude` for generated paths the defaults miss; never source |
 | `scripts/metrics_ratchet.py` | `scripts/metrics_ratchet.py` | nothing |
 | `scripts/check_file_length.py` | `scripts/check_file_length.py` | nothing |
 | `scripts/check_thresholds.py` | `scripts/check_thresholds.py` | nothing |
+| `scripts/check_pr_size.py` | `scripts/check_pr_size.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
 | `scripts/check_todos.py` | `scripts/check_todos.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
@@ -299,6 +301,39 @@ file pytest just wrote, rounded down to a whole percent), and the longest file i
 - It reads both values even when the code breaks the current thresholds (complexipy exits 1,
   coverage is under `fail_under`); that case is a regression, and the value stays as it is.
 
+## Pull request size (CI only)
+
+A large pull request cannot be reviewed, and an agent writes one easily. On a pull request,
+the `pr-size` job in `verify.yml` runs `python3 scripts/check_pr_size.py --base <base sha>`,
+which counts the lines the pull request adds plus the lines it deletes
+(`git diff --numstat -M <base>...HEAD`) and fails above `max-lines` in `pr-size.toml` (500 by
+default). A pull request exactly at the limit passes.
+
+- Lockfiles never count, in any folder (`uv.lock`, `poetry.lock`, `Pipfile.lock`, `pdm.lock`
+  and the others in `LOCKFILES` in the script). Neither does a path that matches an `exclude`
+  glob in `pr-size.toml`: by default migrations, protobuf stubs, `_generated`, `generated` and
+  `.agents` / `.claude`. Globs take `*`, `**`, `?` and `{a,b}`, relative to the repo root
+  (the syntax of `file-length.toml`). List generated paths only.
+- A pure rename counts 0, and a binary file counts 0.
+- On failure it prints `pr-size: N changed lines in M file(s), over the limit of 500.
+  Largest:` and up to ten `path: count lines` lines, then exits 1. Split the change.
+- The override is the `large-pr` label. **Only a person adds it**, for a change that cannot be
+  split (a vendored library, a mechanical rename across the repo); the job then passes and
+  prints the size as a `::warning::`. The workflow reruns on `labeled` and `unlabeled`.
+- The threshold check reads `max-lines` as a cap, so a pull request that raises it also needs
+  the `loosen-threshold` label.
+- First adoption passes: when `pr-size.toml` is absent on the base, the job prints a notice
+  and exits 0, so the pull request that adds the gates is not refused for its size.
+- A config, base ref or `git diff` it cannot read exits 2. The job checks out with
+  `fetch-depth: 0` and installs nothing: the script uses the standard library only, and the
+  runner's `python3` (3.11+ for `tomllib`) runs it.
+- In a subdirectory project, give the step `working-directory: backend` so it reads
+  `backend/pr-size.toml`; the diff still covers the whole repo, and the globs stay relative to
+  the repo root. Next to TypeScript, keep only the TypeScript `pr-size` job (see "Both
+  languages in one repo" in `SKILL.md`).
+- To check a branch before opening the pull request:
+  `python3 scripts/check_pr_size.py --base origin/main`.
+
 ## Loosened thresholds (CI)
 
 On a pull request, the `Thresholds not loosened` step in `verify.yml` runs
@@ -314,6 +349,7 @@ request that breaks it.
 | `pyproject.toml` | `[tool.coverage.report]` `fail_under` | floor |
 | `pyproject.toml` | `[tool.vulture]` `min_confidence` | cap |
 | `file-length.toml` | `max-lines` | cap |
+| `pr-size.toml` | `max-lines` | cap |
 | `.github/workflows/verify.yml` | `--fail-under` of each `diff-cover` command: `diff-cover.fail-under`, then `diff-cover#2.fail-under` (a second job) | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code: it
@@ -469,7 +505,8 @@ in `verify.yml` does not read `min-score`, so a lowered minimum is caught in rev
 The threshold check needs the base commit and the label: run
 `python scripts/check_thresholds.py --base <target branch sha>` on merge requests, and add
 `--allow-loosen` only when the provider's equivalent of the `loosen-threshold` label is set by
-a person.
+a person. The size check is the same: `python3 scripts/check_pr_size.py --base <target branch
+sha>`, with `--allow-large` only for the provider's equivalent of a person's `large-pr` label.
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install uv, `uv sync --locked`,

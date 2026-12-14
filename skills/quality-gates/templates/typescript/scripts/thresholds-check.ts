@@ -6,8 +6,8 @@
  * Usage: node scripts/thresholds-check.ts --base <ref> [--allow-loosen]
  *
  * The thresholds it reads (files, keys, cap or floor) are in `thresholds-configs.ts`, next
- * to this file: the coverage floors in vitest.config.ts, the complexity, FTA and file-length
- * caps, and the `--fail-under` of each diff-cover command in verify.yml.
+ * to this file: the coverage floors in vitest.config.ts, the complexity, FTA, file-length and
+ * pull request size caps, and the `--fail-under` of each diff-cover command in verify.yml.
  *
  * A cap may only go down and a floor only up; an equal or stricter value passes. A loosened
  * value, or a key on the base that is gone from the working tree, prints `file key: base ->

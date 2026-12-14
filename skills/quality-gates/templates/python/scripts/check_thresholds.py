@@ -13,6 +13,7 @@ Usage: python scripts/check_thresholds.py --base <ref> [--allow-loosen]
 | `pyproject.toml`   | `[tool.coverage.report] fail_under`                | floor     |
 | `pyproject.toml`   | `[tool.vulture] min_confidence`                    | cap       |
 | `file-length.toml` | `max-lines`                                        | cap       |
+| `pr-size.toml`     | `max-lines`                                        | cap       |
 | `.github/workflows/verify.yml` | `--fail-under` of each `diff-cover` command | floor |
 
 vulture reports only findings at or above `min_confidence`, so raising it hides dead code:
@@ -52,6 +53,7 @@ THRESHOLDS = [
     Threshold("pyproject.toml", "tool.coverage.report", "fail_under", "floor"),
     Threshold("pyproject.toml", "tool.vulture", "min_confidence", "cap"),
     Threshold("file-length.toml", "", "max-lines", "cap"),
+    Threshold("pr-size.toml", "", "max-lines", "cap"),
 ]
 
 DIFF_COVER = re.compile(

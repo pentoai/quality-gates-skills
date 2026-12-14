@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-	copyFileSync,
+	cpSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -30,7 +30,6 @@ after(() => {
 type Gate = {
 	name: string;
 	config: string;
-	script: string;
 	limit: [RegExp, string];
 	command: string[];
 	source: string;
@@ -42,7 +41,6 @@ const gates: Gate[] = [
 	{
 		name: "typescript",
 		config: "file-length.json",
-		script: "scripts/file-length.ts",
 		limit: [/"maxLines": \d+/, '"maxLines": 300'],
 		command: [process.execPath, "scripts/file-length.ts"],
 		source: "src/lib/big.ts",
@@ -52,7 +50,6 @@ const gates: Gate[] = [
 	{
 		name: "python",
 		config: "file-length.toml",
-		script: "scripts/check_file_length.py",
 		limit: [/^max-lines = \d+/m, "max-lines = 300"],
 		command: ["python3", "scripts/check_file_length.py"],
 		source: "src/pkg/big.py",
@@ -70,11 +67,10 @@ function repo(gate: Gate, files: Record<string, number>): string {
 	const root = mkdtempSync(join(tmpdir(), `file-length-${gate.name}-`));
 	roots.push(root);
 	spawnSync("git", ["init", "-q"], { cwd: root });
-	mkdirSync(join(root, "scripts"));
-	copyFileSync(
-		join(templates, gate.name, gate.script),
-		join(root, gate.script),
-	);
+	// The whole folder: file-length.ts imports globs.ts.
+	cpSync(join(templates, gate.name, "scripts"), join(root, "scripts"), {
+		recursive: true,
+	});
 	const config = readFileSync(join(templates, gate.name, gate.config), "utf8");
 	writeFileSync(join(root, gate.config), config.replace(...gate.limit));
 	for (const [path, lines] of Object.entries(files)) write(root, path, lines);

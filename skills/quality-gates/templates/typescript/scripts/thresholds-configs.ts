@@ -8,6 +8,7 @@
  * | `fta.json`         | `score_cap`                                               | cap       |
  * | `cccc.toml`        | `max-cognitive`, `max-cyclomatic`                         | cap       |
  * | `file-length.json` | `maxLines`                                                | cap       |
+ * | `pr-size.json`     | `maxLines`                                                | cap       |
  * | `biome.json`       | `noExcessiveCognitiveComplexity` `maxAllowedComplexity`   | cap       |
  * | `biome.json`       | `noExcessiveLinesPerFunction` `maxLines`                  | cap       |
  * | `vitest.config.ts` | `coverage.thresholds` `lines`, `functions`, `branches`,   | floor     |
@@ -154,6 +155,11 @@ export const CONFIGS: Config[] = [
 	},
 	{
 		file: "file-length.json",
+		direction: "cap",
+		read: jsonKeys({ maxLines: "maxLines" }),
+	},
+	{
+		file: "pr-size.json",
 		direction: "cap",
 		read: jsonKeys({ maxLines: "maxLines" }),
 	},

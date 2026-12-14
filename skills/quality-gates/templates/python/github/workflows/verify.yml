@@ -2,8 +2,8 @@ name: verify
 
 on:
   pull_request:
-    # labeled and unlabeled rerun the job when a person adds or removes `loosen-threshold`,
-    # so the threshold check below sees the current labels.
+    # labeled and unlabeled rerun the jobs when a person adds or removes `loosen-threshold` or
+    # `large-pr`, so the threshold check and the size check below see the current labels.
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
@@ -138,3 +138,32 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npx --yes jscpd@5.4.2 . --baseline-from-ref origin/main --fail-on-new-clones
         continue-on-error: true
+
+  # Pull request size: a pull request that adds plus deletes more than `max-lines` lines
+  # (pr-size.toml) fails, so an agent splits a large change into pull requests a person can
+  # review. Lockfiles and the generated paths in `exclude` do not count. A person, never an
+  # agent, adds the `large-pr` label to let one large pull request through; the job then
+  # warns. The threshold check above reads `max-lines` as a cap, so raising it also needs
+  # `loosen-threshold`. Its own job, so the size is reported even when verify fails.
+  pr-size:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The diff is taken against the pull request's base commit, so it must be present.
+          fetch-depth: 0
+
+      # scripts/check_pr_size.py uses the standard library only (tomllib, Python 3.11+), so the
+      # runner's python3 runs it and the job installs nothing.
+      - name: Pull request size
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LARGE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'large-pr') }}
+        run: |
+          if [ "$LARGE_LABEL" = true ]; then
+            python3 scripts/check_pr_size.py --base "$BASE_SHA" --allow-large
+          else
+            python3 scripts/check_pr_size.py --base "$BASE_SHA"
+          fi

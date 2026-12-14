@@ -76,7 +76,7 @@ function project(
 	mkdirSync(join(root, "scripts"));
 	mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
 	mkdirSync(join(root, "coverage"));
-	for (const script of ["metrics-ratchet.ts", "file-length.ts"]) {
+	for (const script of ["metrics-ratchet.ts", "file-length.ts", "globs.ts"]) {
 		copyFileSync(
 			join(templateDir, "scripts", script),
 			join(root, "scripts", script),

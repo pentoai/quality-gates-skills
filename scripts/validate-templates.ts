@@ -14,6 +14,10 @@
  * write its coverage report, against `origin/$BASE_REF`, and that no hook runs it; the
  * TypeScript workflow installs uv with a SHA-pinned setup-uv first.
  *
+ * And that each verify.yml has a `pr-size` job that runs on pull requests only, with the full
+ * history, and runs the size check against the base with `--allow-large` only behind the
+ * `large-pr` label.
+ *
  * And that mutation testing stays opt-in: each mutation.yml runs only on a schedule or by
  * hand, and no verify.yml, git hook or package.json fragment runs Stryker or mutmut.
  */
@@ -150,7 +154,13 @@ export function thresholdProblems(templates: string): string[] {
 	return problems;
 }
 
-type Step = { name?: unknown; uses?: unknown; run?: unknown; if?: unknown };
+type Step = {
+	name?: unknown;
+	uses?: unknown;
+	run?: unknown;
+	if?: unknown;
+	env?: unknown;
+};
 
 /** Every step of every job in a workflow, in order. */
 function steps(workflow: string): Step[] {
@@ -208,6 +218,58 @@ export function diffCoverProblems(templates: string): string[] {
 			problems.push(
 				`${path}: runs diff-cover; it belongs in verify.yml only (a commit has no pull request base)`,
 			);
+	}
+	return problems;
+}
+
+/** The size check each verify.yml's `pr-size` job must run against the pull request's base. */
+const prSizeChecks: Record<string, string> = {
+	"typescript/github/workflows/verify.yml": "node scripts/pr-size.ts",
+	"python/github/workflows/verify.yml": "python3 scripts/check_pr_size.py",
+};
+const LARGE_LABEL = `\${{ contains(github.event.pull_request.labels.*.name, 'large-pr') }}`;
+
+type Job = { if?: unknown; steps?: Array<Step & { with?: unknown }> };
+
+/** What is wrong with one `pr-size` job, given the command its step must run. */
+function prSizeJobProblems(job: Job, command: string): string[] {
+	const problems: string[] = [];
+	if (job.if !== "github.event_name == 'pull_request'")
+		problems.push("the pr-size job must run on pull_request only");
+	const all = job.steps ?? [];
+	const checkout = all.find((s) =>
+		String(s.uses ?? "").startsWith("actions/checkout@"),
+	);
+	const depth = isRecord(checkout?.with) ? checkout.with["fetch-depth"] : 0;
+	if (depth !== 0)
+		problems.push(
+			"the pr-size job's checkout needs fetch-depth: 0 to diff against the base",
+		);
+	const step = all.find((s) => runOf(s).includes(command));
+	const run = runOf(step);
+	if (!run.includes(`${command} --base "$BASE_SHA"`))
+		problems.push(`no step runs ${command} --base "$BASE_SHA"`);
+	const env = isRecord(step?.env) ? step.env : {};
+	if (run.includes("--allow-large") && env.LARGE_LABEL !== LARGE_LABEL)
+		problems.push("--allow-large is not behind the large-pr label");
+	return problems;
+}
+
+/** Problems with the pull request size job in each verify.yml, under the templates folder. */
+export function prSizeProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [file, command] of Object.entries(prSizeChecks)) {
+		const path = join(templates, file);
+		const doc = parseYaml(readFileSync(path, "utf8")) as {
+			jobs?: Record<string, Job>;
+		} | null;
+		const job = doc?.jobs?.["pr-size"];
+		if (!job) {
+			problems.push(`${path}: no pr-size job`);
+			continue;
+		}
+		for (const problem of prSizeJobProblems(job, command))
+			problems.push(`${path}: ${problem}`);
 	}
 	return problems;
 }
@@ -293,11 +355,18 @@ function main(): number {
 	const coverage = diffCoverProblems(roots[0] ?? "");
 	for (const problem of coverage) console.error(problem);
 	console.log(`Diff coverage placement: ${coverage.length} problem(s).`);
+	const size = prSizeProblems(roots[0] ?? "");
+	for (const problem of size) console.error(problem);
+	console.log(`Pull request size placement: ${size.length} problem(s).`);
 	const mutation = mutationProblems(roots[0] ?? "");
 	for (const problem of mutation) console.error(problem);
 	console.log(`Mutation testing placement: ${mutation.length} problem(s).`);
 	const total =
-		problems.length + thresholds.length + coverage.length + mutation.length;
+		problems.length +
+		thresholds.length +
+		coverage.length +
+		size.length +
+		mutation.length;
 	return total > 0 ? 1 : 0;
 }
 

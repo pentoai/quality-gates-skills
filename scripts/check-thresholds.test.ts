@@ -1,7 +1,8 @@
 /**
  * Tests for the Python template's check_thresholds.py. It runs under python3 as a child
- * process in a temp git repo whose first commit holds the template's pyproject fragment and
- * file-length.toml; each test edits the working tree and checks against that commit.
+ * process in a temp git repo whose first commit holds the template's pyproject fragment,
+ * file-length.toml and pr-size.toml; each test edits the working tree and checks against that
+ * commit.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -35,6 +36,7 @@ const TEMPLATE: Record<string, string> = {
 		join(templateDir, "file-length.toml"),
 		"utf8",
 	),
+	"pr-size.toml": readFileSync(join(templateDir, "pr-size.toml"), "utf8"),
 };
 const SECOND_JOB =
 	'  python:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Diff coverage\n        working-directory: backend\n        run: |\n          uvx --from diff-cover==12.0.0 diff-cover coverage.xml \\\n            --compare-branch="origin/$BASE_REF" --fail-under=80\n';
@@ -123,6 +125,12 @@ describe("loosened thresholds fail", () => {
 			"max-lines = 400",
 			"max-lines = 401",
 			"file-length.toml max-lines: 400 -> 401",
+		],
+		[
+			"pr-size.toml",
+			"max-lines = 500",
+			"max-lines = 1000",
+			"pr-size.toml max-lines: 500 -> 1000",
 		],
 		[
 			WORKFLOW,

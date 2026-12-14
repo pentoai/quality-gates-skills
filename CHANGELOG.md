@@ -3,6 +3,25 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.15.0] - 2026-12-14
+
+- Both `verify.yml` templates have a `pr-size` job that fails a pull request adding plus
+  deleting more than 500 lines against its base (`git diff --numstat -M <base>...HEAD`), so a
+  large agent-generated change is split into pull requests a person can review. TypeScript:
+  `scripts/pr-size.ts` reads `maxLines` and `exclude` from `pr-size.json`; Python:
+  `scripts/check_pr_size.py` reads `max-lines` and `exclude` from `pr-size.toml`. Lockfiles
+  never count; `exclude` holds generated-path globs; a pure rename counts 0. A person's
+  `large-pr` label turns the failure into a warning, and a config absent on the base (first
+  adoption) passes. Both threshold checks read the limit as a cap, so raising it needs the
+  `loosen-threshold` label.
+- The TypeScript glob matcher moves to `scripts/globs.ts`, shared by `file-length.ts` and
+  `pr-size.ts`.
+- README, SKILL.md, both references, both `quality-gates.md` blocks and the "Fixing a failing
+  gate" table document the gate; its row tells the agent to split the change. `pnpm test`
+  covers both scripts in temp git repos (an oversized diff fails, a small one passes),
+  `node scripts/validate-templates.ts` checks each `pr-size` job, and `pnpm consistency`
+  checks the default and the `.agents` / `.claude` excludes.
+
 ## [0.14.0] - 2026-12-14
 
 - Optional mutation testing for both templates, off by default. SKILL.md tells the agent to

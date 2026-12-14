@@ -2,8 +2,8 @@
  * Fail when the docs an agent reads drift from the files it copies. Checks that
  * 1. every template file is in the "Copy the templates" table of its reference, and every row
  *    names an existing file;
- * 2. the thresholds in the templates (file-length limit included) equal the Default column in
- *    SKILL.md and README.md;
+ * 2. the thresholds in the templates (file-length and pull request size limits included) equal
+ *    the Default column in SKILL.md and README.md;
  * 3. the jscpd, cccc, gitleaks and pip-audit versions agree wherever they are pinned or named,
  *    and each verify.yml checks the gitleaks download against a SHA-256;
  * 4. every tool's ignore list holds `.agents` and `.claude`;
@@ -128,6 +128,7 @@ function checkThresholds(): void {
 	const coverage = defaultOf(skillMd, "Tests", DEFAULT)[0];
 	const fta = defaultOf(skillMd, "File maintainability", DEFAULT)[0];
 	const fileLength = defaultOf(skillMd, "File length", DEFAULT)[0];
+	const prSize = defaultOf(skillMd, "Pull request size", DEFAULT)[0];
 	const dup = defaultOf(skillMd, "Duplication", DEFAULT)[0];
 	const [cccc, ccccCyclomatic] = numbers(
 		gateRow(skillMd, "Cyclomatic")[TS] ?? "",
@@ -165,6 +166,11 @@ function checkThresholds(): void {
 		"README file length default",
 		defaultOf(readme, "File length", DEFAULT)[0],
 		fileLength,
+	);
+	expectEqual(
+		"README pull request size default",
+		defaultOf(readme, "Pull request size", DEFAULT)[0],
+		prSize,
 	);
 	const readmeCyclomatic = numbers(
 		gateRow(readme, "Cyclomatic")[DEFAULT] ?? "",
@@ -206,6 +212,16 @@ function checkThresholds(): void {
 		"file-length.toml max-lines",
 		toml(`${py}/file-length.toml`)["max-lines"],
 		fileLength,
+	);
+	expectEqual(
+		"pr-size.json maxLines",
+		json(`${ts}/pr-size.json`).maxLines,
+		prSize,
+	);
+	expectEqual(
+		"pr-size.toml max-lines",
+		toml(`${py}/pr-size.toml`)["max-lines"],
+		prSize,
 	);
 	expectEqual(
 		"typescript .jscpd.json threshold",
@@ -417,6 +433,8 @@ function checkIgnores(): void {
 		"file-length.toml exclude": JSON.stringify(
 			toml(`${py}/file-length.toml`).exclude,
 		),
+		"pr-size.json exclude": JSON.stringify(json(`${ts}/pr-size.json`).exclude),
+		"pr-size.toml exclude": JSON.stringify(toml(`${py}/pr-size.toml`).exclude),
 		"vitest.config.ts test.exclude": read(`${ts}/vitest.config.ts`),
 		"pyproject ruff extend-exclude": JSON.stringify(
 			dig(pyproject, "tool", "ruff", "extend-exclude"),

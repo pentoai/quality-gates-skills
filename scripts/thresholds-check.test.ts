@@ -26,6 +26,7 @@ const CONFIGS = [
 	"fta.json",
 	"cccc.toml",
 	"file-length.json",
+	"pr-size.json",
 	"biome.json",
 	"vitest.config.ts",
 	WORKFLOW,
@@ -129,6 +130,12 @@ describe("loosened thresholds fail", () => {
 			'"maxLines": 400',
 			'"maxLines": 500',
 			"file-length.json maxLines: 400 -> 500",
+		],
+		[
+			"pr-size.json",
+			'"maxLines": 500',
+			'"maxLines": 501',
+			"pr-size.json maxLines: 500 -> 501",
 		],
 		[
 			"biome.json",

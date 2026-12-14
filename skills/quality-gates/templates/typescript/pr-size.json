@@ -1,0 +1,13 @@
+{
+	"$comment": "Pull request size gate (scripts/pr-size.ts, the pr-size job in verify.yml, pull requests only): a pull request that adds plus deletes more than maxLines lines fails, one at the limit passes. Lockfiles never count. exclude lists generated paths only, relative to the repo root. Split a large change into smaller pull requests; never raise maxLines or exclude source to pass. The threshold check reads maxLines as a cap.",
+	"maxLines": 500,
+	"exclude": [
+		"**/_generated/**",
+		"**/generated/**",
+		"**/*.generated.*",
+		"**/*.gen.*",
+		"**/__snapshots__/**",
+		".agents/**",
+		".claude/**"
+	]
+}
