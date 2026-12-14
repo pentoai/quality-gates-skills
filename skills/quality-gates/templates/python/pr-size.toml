@@ -1,0 +1,20 @@
+# Pull request size gate, read by scripts/check_pr_size.py (the `pr-size` job in verify.yml,
+# pull requests only). A pull request that adds plus deletes more than `max-lines` lines fails;
+# one exactly at the limit passes. Split a large change into smaller pull requests; never raise
+# the limit to land one. The threshold check reads `max-lines` as a cap, so raising it in a
+# pull request also needs a person's `loosen-threshold` label.
+max-lines = 500
+
+# Lockfiles never count (LOCKFILES in the script). Also excluded by default: generated code
+# (migrations, protobuf stubs, `_generated`) and installed agent skills. Paths are relative to
+# the repo root. List generated paths only: excluding source to pass is the forbidden shortcut.
+exclude = [
+  "**/migrations/**",
+  "**/_generated/**",
+  "**/generated/**",
+  "**/*_pb2.py",
+  "**/*_pb2.pyi",
+  "**/*_pb2_grpc.py",
+  ".agents/**",
+  ".claude/**",
+]

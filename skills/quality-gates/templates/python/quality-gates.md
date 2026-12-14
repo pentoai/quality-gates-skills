@@ -16,6 +16,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Diff coverage | diff-cover on `coverage.xml` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
+| Pull request size | `python3 scripts/check_pr_size.py --base origin/main` (`pr-size.toml`; the `pr-size` job in `verify.yml`, pull requests only) | the pull request adds plus deletes more than `max-lines` lines; lockfiles and generated paths in `exclude` do not count |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
 | File length | `uv run python scripts/check_file_length.py` (the `file-length` hook; `file-length.toml`: `max-lines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `max-lines`; it prints each path, its line count and the limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -81,6 +82,12 @@ coverage total and the longest checked file, lowers `max-complexity-allowed` and
 one. It runs by hand only, not in the hooks or `verify.yml`. When a
 measurement is missing (no `.coverage` data, complexipy not installed) it exits 2, names the
 measurement and changes nothing. Commit its change on its own.
+
+Pull request size: a pull request over `max-lines` changed lines fails the `pr-size` job.
+Split the change into smaller pull requests that each do one thing (a refactor first, then the
+feature; one module at a time) and open them in order. Never raise `max-lines` in
+`pr-size.toml`, add source paths to `exclude`, or add the `large-pr` label: only a person adds
+it, for a change that cannot be split.
 
 A pull request that loosens a threshold fails CI: the `Thresholds not loosened` step compares
 every cap and floor with the base branch and prints `file key: base -> head` for each one

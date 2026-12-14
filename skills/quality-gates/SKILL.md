@@ -1,6 +1,6 @@
 ---
 name: quality-gates
-description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit), a GitHub Actions verify workflow, and opt-in mutation testing (Stryker / mutmut) in a separate scheduled workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, to check whether the tests actually catch changes (mutation testing), or when one of these gates fails and needs fixing.
+description: Set up or audit pre-commit hooks and CI quality gates for a TypeScript or Python repo. Covers format, lint and import order (Biome / Ruff), strict type checking (tsc / mypy), tests with coverage floors (Vitest / pytest-cov), diff coverage of the lines a pull request changes (diff-cover, CI only), per-function complexity (Biome and cccc / Ruff and complexipy), file maintainability (FTA), lines per file (a file-length script in each template), TODO comments without an issue reference (a todo-check script in each template), duplication (jscpd), dead code and unused dependencies (knip / vulture and deptry), committed secrets (gitleaks), known vulnerabilities in production dependencies (pnpm audit / pip-audit, CI only), git hooks (husky + lint-staged / pre-commit), a GitHub Actions verify workflow, a pull request size limit (CI only), and opt-in mutation testing (Stryker / mutmut) in a separate scheduled workflow. Use when asked to add linting, formatting, type checking, tests, coverage, static checks, quality gates, pre-commit hooks or CI to a TS/JS or Python project, to bring a repo up to the same standard as another, to check whether the tests actually catch changes (mutation testing), or when one of these gates fails and needs fixing.
 ---
 
 # Quality gates
@@ -34,6 +34,7 @@ secret, never lands.
 | Secrets | gitleaks on staged changes (husky); CI scans the PR's commits | gitleaks on staged changes (pre-commit); CI scans the PR's commits | 0 findings |
 | Dependency audit | `pnpm audit --prod --audit-level=high` (CI only) | pip-audit 2.10.1 via `uvx` on `uv export --no-default-groups` (CI only) | TS 0 high or critical, Python 0 known advisories |
 | Loosened thresholds | `scripts/thresholds-check.ts --base` in `verify.yml` (PRs only) | `scripts/check_thresholds.py --base` in `verify.yml` (PRs only) | 0 raised caps or lowered floors; only a person adds the `loosen-threshold` label |
+| Pull request size | `scripts/pr-size.ts --base` (`pr-size.json`) in the `pr-size` job of `verify.yml` (PRs only, CI only) | `scripts/check_pr_size.py --base` (`pr-size.toml`) in the `pr-size` job of `verify.yml` (PRs only, CI only) | 500 changed lines (added plus deleted); lockfiles and generated paths excluded; only a person adds the `large-pr` label |
 | Git hooks | husky + lint-staged | pre-commit | every commit |
 | CI | `.github/workflows/verify.yml` | `.github/workflows/verify.yml` | every PR and push to `main` |
 | Everything, one command | `pnpm verify` | `uv run pre-commit run --all-files` | must exit 0 |
@@ -48,6 +49,14 @@ and CI run it); its config `file-length.json` has the keys `maxLines`, `include`
 count) and exclude by default test files, generated files (`_generated`, `generated`,
 declarations, migrations, protobuf stubs), build output, lockfiles and `.agents` / `.claude`.
 Each prints every offending path with its line count and the limit.
+
+The pull request size gate fails a pull request that adds plus deletes more lines than the
+limit against its base, so a large agent-generated change is split into pull requests a person
+can review. It runs in its own `pr-size` job in `verify.yml`, on pull requests only. Its
+config, `pr-size.json` (`maxLines`, `exclude`) or `pr-size.toml` (`max-lines`, `exclude`),
+lists generated paths to leave out; lockfiles never count, and a pure rename counts 0. The
+threshold check reads the limit as a cap. Only a person adds the `large-pr` label that lets
+one large pull request through with a warning.
 
 Everything to copy is in `templates/typescript/` and `templates/python/` next to this file.
 Read the reference for each language the repo uses before you change anything:
@@ -134,8 +143,8 @@ Tell the user, in short:
   command when it is missing), and any secret found in the history, which must be rotated.
 - Every advisory the dependency audit found, and for each the upgrade made or, when no fix
   exists, the allow-list entry and its reason.
-- That `verify` must be made a required status check on the default branch by a repo admin
-  (GitHub → Settings → Rules), which the workflow cannot do itself.
+- That `verify` and `pr-size` must be made required status checks on the default branch by a
+  repo admin (GitHub → Settings → Rules), which the workflow cannot do itself.
 
 Commit in reviewable steps when asked to commit: tooling and configs; the one-off formatting
 pass; then calibration fixes.
@@ -146,11 +155,11 @@ Use this when the repo already has gates (or the user asks to audit, review or "
 to the standard of" another repo). It changes nothing until the user agrees to the proposals.
 
 1. **Detect what is installed.** TypeScript: `biome.json`, `vitest.config.ts`, `fta.json`,
-   `cccc.toml`, `knip.json`, `.jscpd.json`, `file-length.json`, the `verify` and `metrics:*`
-   scripts, `.husky/`, `.github/workflows/verify.yml`. Python: the `[tool.ruff]`,
-   `[tool.mypy]`, `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]`, `[tool.deptry]`
-   and `[tool.importlinter]` tables, `file-length.toml`, `.pre-commit-config.yaml`,
-   `.jscpd.json`, `verify.yml`.
+   `cccc.toml`, `knip.json`, `.jscpd.json`, `file-length.json`, `pr-size.json`, the `verify`
+   and `metrics:*` scripts, `.husky/`, `.github/workflows/verify.yml`. Python: the
+   `[tool.ruff]`, `[tool.mypy]`, `[tool.coverage]`, `[tool.complexipy]`, `[tool.vulture]`,
+   `[tool.deptry]` and `[tool.importlinter]` tables, `file-length.toml`, `pr-size.toml`,
+   `.pre-commit-config.yaml`, `.jscpd.json`, `verify.yml`.
 2. **Flag what is missing** against the template set in the language's reference (the
    "Template | Destination | Adapt" table) and the gate table above: for example no knip,
    no `verify.yml`, no hook, no coverage floor. Offer to add each through the normal
@@ -239,6 +248,9 @@ run fails, add tests that kill the listed survivors; never lower the minimum to 
   the Python project). The threshold check reads each diff-cover command's `--fail-under` as
   its own floor (`diff-cover.fail-under`, then `diff-cover#2.fail-under`), so lowering
   either needs the `loosen-threshold` label.
+- Keep one `pr-size` job, the TypeScript one with `pr-size.json` at the root: it counts the
+  whole repo's diff. Add the Python generated paths (`**/migrations/**`, `**/*_pb2.py`) to its
+  `exclude`, and drop the Python `pr-size` job and `pr-size.toml`.
 - A Python project in a subdirectory needs the hook entries adjusted: see
   `references/python.md`.
 
@@ -260,11 +272,17 @@ A pull request also needs 80% of the lines it changes covered (the `Diff coverag
 only): a total above the floor does not let new code go untested. Add tests for the lines it
 lists; lower 80 only when the repo owner asks.
 
+A pull request also stays under 500 changed lines (the `pr-size` job, CI only), lockfiles and
+generated paths excluded. When it fails, split the change into smaller pull requests that each
+do one thing and land them in order; never raise the limit, exclude source paths or add the
+`large-pr` label yourself.
+
 CI enforces that last rule. On every pull request, `verify.yml` compares each cap (complexity,
-FTA, cccc, file length) and floor (coverage, diff coverage) with the base branch and fails on one that was
-loosened or removed, printing `file key: base -> head`. Tightening is always allowed, and a
-config that is new on the base (first adoption) passes. Only a person adds the
-`loosen-threshold` label that lets a loosening through with a warning; an agent never adds it.
+FTA, cccc, file length, pull request size) and floor (coverage, diff coverage) with the base
+branch and fails on one that was loosened or removed, printing `file key: base -> head`.
+Tightening is always allowed, and a config that is new on the base (first adoption) passes.
+Only a person adds the `loosen-threshold` label that lets a loosening through with a warning;
+an agent never adds it.
 See "Loosened thresholds (CI)" in the language's reference.
 
 For each gate's typical failure, fix and forbidden shortcut, see "Fixing a failing gate" in

@@ -13,6 +13,7 @@ import {
 	auditProblems,
 	diffCoverProblems,
 	mutationProblems,
+	prSizeProblems,
 	thresholdProblems,
 } from "./validate-templates.ts";
 
@@ -352,3 +353,55 @@ test("mutation: a comment in a hook that names mutmut is not a run", () => {
 	);
 	assert.deepEqual(problems, []);
 });
+
+test("each verify.yml has a pr-size job", () => {
+	assert.deepEqual(prSizeProblems(templates), []);
+});
+
+for (const [lang, workflow] of [
+	["typescript", tsWorkflow],
+	["python", pyWorkflow],
+]) {
+	test(`fails when the ${lang} verify.yml has no pr-size job`, () => {
+		const problems = check(
+			{ [workflow]: (text) => text.replace(/^ {2}pr-size:$/m, "  size:") },
+			prSizeProblems,
+		);
+		assert.deepEqual(problems, [`<t>/${workflow}: no pr-size job`]);
+	});
+
+	test(`fails when the ${lang} pr-size job also runs on push`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace(/(\n {2}pr-size:\n) {4}if: .*\n/, "$1"),
+			},
+			prSizeProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${workflow}: the pr-size job must run on pull_request only`,
+		]);
+	});
+
+	test(`fails when the ${lang} pr-size job allows a large pull request without the label`, () => {
+		const problems = check(
+			{ [workflow]: (text) => text.replace("'large-pr'", "'anything'") },
+			prSizeProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${workflow}: --allow-large is not behind the large-pr label`,
+		]);
+	});
+
+	test(`fails when the ${lang} pr-size job has a shallow checkout`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace(/(pr-size:[\s\S]*?)fetch-depth: 0/, "$1fetch-depth: 1"),
+			},
+			prSizeProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0] ?? "", /fetch-depth: 0/);
+	});
+}

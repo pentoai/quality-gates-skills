@@ -28,7 +28,7 @@ new_repo() { # <fixture> -> prints the repo dir
 # references/typescript.md
 apply_typescript() { # <dir>
 	cd "$1"
-	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,file-length.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
+	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,file-length.json,pr-size.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
 	cp -r "$TPL/typescript/scripts" scripts
 	mkdir -p .husky .github/workflows
 	cp "$TPL"/typescript/husky/* .husky/
@@ -60,7 +60,7 @@ apply_python() { # <repo> <project dir> <package>
 	printf '.coverage\nhtmlcov/\ncoverage.xml\n' >> "$repo/.gitignore"
 	cp "$TPL/python/.pre-commit-config.yaml" "$repo/"
 	cp "$TPL/python/.jscpd.json" "$repo/"
-	cp "$TPL/python/file-length.toml" .
+	cp "$TPL/python/file-length.toml" "$TPL/python/pr-size.toml" .
 	cp -r "$TPL/python/scripts" scripts
 	cat "$TPL/python/quality-gates.md" >> "$repo/AGENTS.md"
 	uv run ruff check --fix
@@ -496,11 +496,11 @@ assert_thresholds_check() { # <dir> <file> <from> <to> <expected line> <command.
 # workflow template, runs on a branch against a local `origin` as CI would run it. A change
 # whose lines are under 80% covered fails and names the file with its missing lines, a missing
 # report fails with the step's message, and a change to no covered source file passes.
-diff_cover_script() { # <verify.yml>: prints the `run` of the step named "Diff coverage"
+step_script() { # <step name> <verify.yml>: prints the `run` of the step with that name
 	# awk, not a YAML parser: the fixtures workflow installs nothing at the repo root. The
 	# block scalar is every line after `run: |` indented deeper than `run:`.
-	awk '
-		/^ *- name: Diff coverage *$/ { step = 1; next }
+	awk -v name="$1" '
+		$0 ~ "^ *- name: " name " *$" { step = 1; next }
 		step && /^ *- / && !inrun { exit }
 		step && !inrun && /^ *run: \| *$/ { inrun = 1; indent = index($0, "run:"); next }
 		inrun {
@@ -511,7 +511,7 @@ diff_cover_script() { # <verify.yml>: prints the `run` of the step named "Diff c
 			found = 1
 		}
 		END { exit !found }
-	' "$1"
+	' "$2"
 }
 run_diff_cover() { # <log>: the step as GitHub Actions runs it (bash -eo pipefail)
 	BASE_REF=main bash --noprofile --norc -eo pipefail "$WORK/diff-cover.sh" > "$1" 2>&1
@@ -557,7 +557,7 @@ assert_diff_coverage() { # <repo> <project dir> <verify.yml> <report> <src> <src
 	shift 10
 	local prefix="${dir#.}"
 	prefix="${prefix:+$prefix/}"
-	diff_cover_script "$workflow" > "$WORK/diff-cover.sh" || fail "no Diff coverage step in $workflow"
+	step_script "Diff coverage" "$workflow" > "$WORK/diff-cover.sh" || fail "no Diff coverage step in $workflow"
 	grep -q -- "diff-cover .*--fail-under=80" "$WORK/diff-cover.sh" || { cat "$WORK/diff-cover.sh"; fail "the Diff coverage step does not run diff-cover with --fail-under=80"; }
 	cd "$repo"
 	git remote add origin "$repo"
@@ -605,6 +605,51 @@ assert_diff_coverage() { # <repo> <project dir> <verify.yml> <report> <src> <src
 	git remote remove origin
 }
 
+# verify.yml "Pull request size" (the pr-size job, CI only, pull requests): the step's own script,
+# read from the workflow template, runs on a branch against `main` as CI would run it. A branch
+# over the limit fails and names its largest file, the `large-pr` label turns that into a
+# warning, a lockfile change does not count, and a small change passes. <dir> is where the
+# step runs (the config's folder); the files are written relative to the repo root.
+assert_pr_size() { # <repo> <dir> <verify.yml> <source file> <lockfile>
+	local repo="$1" dir="$2" workflow="$3" src="$4" lock="$5"
+	step_script "Pull request size" "$workflow" > "$WORK/pr-size.sh" || fail "no Pull request size step in $workflow"
+	cd "$repo"
+	git checkout -q -b pr-size
+	run_pr_size() { # <label> <log>
+		(cd "$dir" && BASE_SHA=main LARGE_LABEL="$1" bash --noprofile --norc -eo pipefail "$WORK/pr-size.sh") > "$2" 2>&1
+	}
+
+	mkdir -p "$(dirname "$src")"
+	seq 1 600 | sed 's/^/# line /' > "$src"
+	git add "$src"
+	git commit -q --no-verify -m "Add a 600-line change"
+	if run_pr_size false "$WORK/pr-size.log"; then
+		cat "$WORK/pr-size.log"
+		fail "pr-size passed a 600-line change"
+	fi
+	grep -q "over the limit of 500" "$WORK/pr-size.log" && grep -qF "  $src: 600 lines" "$WORK/pr-size.log" \
+		|| { cat "$WORK/pr-size.log"; fail "pr-size did not name $src with its size"; }
+	echo "refused as expected: $(head -1 "$WORK/pr-size.log")"
+	run_pr_size true "$WORK/pr-size.log" || { cat "$WORK/pr-size.log"; fail "the large-pr label did not let the change through"; }
+	grep -q "^::warning::pr-size: 600 changed lines" "$WORK/pr-size.log" \
+		|| { cat "$WORK/pr-size.log"; fail "the large-pr label printed no warning"; }
+	echo "allowed with a warning: the large-pr label"
+
+	git reset -q --hard main
+	seq 1 5000 >> "$lock"
+	mkdir -p "$(dirname "$src")"
+	seq 1 40 | sed 's/^/# line /' > "$src"
+	git add "$lock" "$src"
+	git commit -q --no-verify -m "Add a small change and lockfile churn"
+	run_pr_size false "$WORK/pr-size.log" || { cat "$WORK/pr-size.log"; fail "pr-size refused a 40-line change"; }
+	grep -q "pr-size: 40 changed lines in 1 file(s) (1 excluded)" "$WORK/pr-size.log" \
+		|| { cat "$WORK/pr-size.log"; fail "pr-size did not exclude $lock"; }
+	echo "accepted as expected: $(cat "$WORK/pr-size.log")"
+
+	git checkout -q main
+	git branch -q -D pr-size
+}
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -641,6 +686,8 @@ test_typescript() {
 	step "typescript: diff coverage refuses under-covered changed lines and a missing report, skips uncovered files"
 	assert_diff_coverage "$repo" . .github/workflows/verify.yml coverage/lcov.info \
 		src/lib/sign.ts "$DC_TS_SRC" src/lib/sign.test.ts "$DC_TS_TEST" src/index.ts // pnpm test
+	step "typescript: pull request size refuses a 600-line branch, passes a small one, skips the lockfile"
+	assert_pr_size "$repo" . "$repo/.github/workflows/verify.yml" docs/big.md pnpm-lock.yaml
 }
 
 test_python() {
@@ -688,6 +735,8 @@ test_python() {
 	assert_diff_coverage "$repo" . "$TPL/python/github/workflows/verify.yml" coverage.xml \
 		src/demo_app/sign.py "$DC_PY_SRC" tests/test_sign.py "$DC_PY_TEST" tests/test_core.py "#" \
 		uv run pytest -q
+	step "python: pull request size refuses a 600-line branch, passes a small one, skips the lockfile"
+	assert_pr_size "$repo" . "$TPL/python/github/workflows/verify.yml" docs/big.md uv.lock
 }
 
 test_mixed() {

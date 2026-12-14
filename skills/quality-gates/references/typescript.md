@@ -38,7 +38,8 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `knip.json` | `knip.json` | `entry` for files only a runtime loads (workers, CLIs) |
 | `.dependency-cruiser.cjs` | `.dependency-cruiser.cjs` | fill `LAYERS` (top layer first) from the repo's folders; `src` in `metrics:deps` to the source folder; `tsConfig.fileName` for a monorepo package or a tsconfig not named `tsconfig.json` |
 | `file-length.json` | `file-length.json` | `exclude` for test or generated folders the defaults miss; `include` when the repo has other source extensions |
-| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/ts-directives.ts`, `scripts/todo-check.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
+| `pr-size.json` | `pr-size.json` | `exclude` for generated paths the defaults miss (API clients, snapshots); never source |
+| `scripts/cccc-install.ts`, `scripts/cccc-check.ts`, `scripts/metrics-ratchet.ts`, `scripts/file-length.ts`, `scripts/globs.ts`, `scripts/pr-size.ts`, `scripts/ts-directives.ts`, `scripts/todo-check.ts`, `scripts/thresholds-check.ts`, `scripts/thresholds-configs.ts` | `scripts/` | nothing |
 | `husky/pre-commit`, `husky/pre-push` | `.husky/` | package manager; keep the gitleaks block first |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
@@ -196,6 +197,35 @@ every checked file with its count, longest first, and exits 0; `pnpm metrics:rat
 it and lowers `maxLines` when the longest file shrinks, never raising it. On an existing
 codebase, set the limit as in `calibration.md` §3.
 
+## Pull request size (CI only)
+
+A large pull request cannot be reviewed, and an agent writes one easily. On a pull request,
+the `pr-size` job in `verify.yml` runs `node scripts/pr-size.ts --base <base sha>`, which
+counts the lines the pull request adds plus the lines it deletes
+(`git diff --numstat -M <base>...HEAD`) and fails above `maxLines` in `pr-size.json` (500 by
+default). A pull request exactly at the limit passes.
+
+- Lockfiles never count, in any folder (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`,
+  `bun.lock`, `uv.lock` and the others in `LOCKFILES` in the script). Neither does a path that
+  matches an `exclude` glob in `pr-size.json`: by default generated code (`_generated`,
+  `generated`, `*.generated.*`, `*.gen.*`), snapshots (`__snapshots__`) and `.agents` /
+  `.claude`. Globs take `*`, `**`, `?` and `{a,b}`, relative to the repo root (the same
+  matcher as `file-length.json`, in `scripts/globs.ts`). List generated paths only.
+- A pure rename counts 0, and a binary file counts 0.
+- On failure it prints `pr-size: N changed lines in M file(s), over the limit of 500.
+  Largest:` and up to ten `path: count lines` lines, then exits 1. Split the change.
+- The override is the `large-pr` label. **Only a person adds it**, for a change that cannot be
+  split (a vendored library, a mechanical rename across the repo); the job then passes and
+  prints the size as a `::warning::`. The workflow reruns on `labeled` and `unlabeled`.
+- The threshold check reads `maxLines` as a cap, so a pull request that raises it also needs
+  the `loosen-threshold` label.
+- First adoption passes: when `pr-size.json` is absent on the base, the job prints a notice
+  and exits 0, so the pull request that adds the gates is not refused for its size.
+- A config, base ref or `git diff` it cannot read exits 2. The job checks out with
+  `fetch-depth: 0` and installs nothing: Node runs the script directly.
+- To check a branch before opening the pull request:
+  `node scripts/pr-size.ts --base origin/main`.
+
 ## Loosened thresholds (CI)
 
 On a pull request, the `Thresholds not loosened` step in `verify.yml` runs
@@ -209,6 +239,7 @@ request that breaks it.
 | `fta.json` | `score_cap` | cap |
 | `cccc.toml` | `max-cognitive`, `max-cyclomatic` | cap |
 | `file-length.json` | `maxLines` | cap |
+| `pr-size.json` | `maxLines` | cap |
 | `biome.json` | `noExcessiveCognitiveComplexity` `maxAllowedComplexity` | cap |
 | `biome.json` | `noExcessiveLinesPerFunction` `maxLines` | cap |
 | `vitest.config.ts` | each `lines`, `functions`, `branches`, `statements` under `coverage.thresholds` | floor |
@@ -483,7 +514,8 @@ caught in review only.
 The threshold check needs the base commit and the label: run
 `node scripts/thresholds-check.ts --base <target branch sha>` on merge requests, and add
 `--allow-loosen` only when the provider's equivalent of the `loosen-threshold` label is set by
-a person.
+a person. The size check is the same: `node scripts/pr-size.ts --base <target branch sha>`,
+with `--allow-large` only for the provider's equivalent of a person's `large-pr` label.
 
 The job is: checkout with full history, install the pinned gitleaks and check its checksum,
 `gitleaks git --log-opts="<base>..<head>"` over the new commits, install Node from `.nvmrc`,

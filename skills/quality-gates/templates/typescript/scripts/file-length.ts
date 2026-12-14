@@ -12,6 +12,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { globToRegExp, isStringList } from "./globs.ts";
 
 const CONFIG = "file-length.json";
 
@@ -22,12 +23,6 @@ type Measured = { path: string; lines: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
-}
-
-function isStringList(value: unknown): value is string[] {
-	return (
-		Array.isArray(value) && value.every((item) => typeof item === "string")
-	);
 }
 
 function readConfig(): Config {
@@ -49,25 +44,6 @@ function readConfig(): Config {
 		);
 	}
 	return { maxLines, include, exclude };
-}
-
-const GLOB_TOKENS: Record<string, string> = {
-	"**/": "(?:.*/)?",
-	"**": ".*",
-	"*": "[^/]*",
-	"?": "[^/]",
-	"{": "(?:",
-	"}": ")",
-	",": "|",
-};
-
-/** A glob as an anchored regex: `**` crosses folders, `*` and `?` stay inside one. */
-function globToRegExp(glob: string): RegExp {
-	const source = glob
-		.split(/(\*\*\/|\*\*|[*?{},])/)
-		.map((part) => GLOB_TOKENS[part] ?? part.replace(/[.+^$()|[\]\\]/g, "\\$&"))
-		.join("");
-	return new RegExp(`^${source}$`);
 }
 
 /** Tracked files and untracked ones git does not ignore, so node_modules and builds stay out. */
