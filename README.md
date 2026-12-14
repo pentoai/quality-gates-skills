@@ -63,6 +63,7 @@ instead of loosening it.
 | Dead code and dependencies | [knip](https://knip.dev) | [vulture](https://github.com/jendrikseipp/vulture), [deptry](https://deptry.com) | 0 findings |
 | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) on staged changes; CI scans the new commits | gitleaks | 0 findings |
 | Dependency audit | `pnpm audit --prod` in CI only | [pip-audit](https://github.com/pypa/pip-audit) on the locked production dependencies, in CI only | TS 0 high or critical, Python 0 known advisories |
+| New dependencies | `new-deps.ts` lists the dependencies a PR adds to any `package.json` and looks each up on npm, on PRs in CI only | `check_new_deps.py`, the same for `pyproject.toml` on PyPI | 0 packages the registry does not have; 0 unpinned (TS exact `x.y.z`, Python `==x.y.z`) |
 | Loosened thresholds | `thresholds-check.ts` compares every cap and floor with the PR's base | `check_thresholds.py`, the same | 0 raised caps or lowered floors; a person's `loosen-threshold` label turns them into warnings |
 | Pull request size | `pr-size.ts` (`pr-size.json`) counts the PR's added plus deleted lines, on PRs in CI only | `check_pr_size.py` (`pr-size.toml`), the same | 500 changed lines; lockfiles and generated files excluded; a person's `large-pr` label turns it into a warning |
 | Git hooks | husky + lint-staged | [pre-commit](https://pre-commit.com) | every commit |
@@ -120,14 +121,15 @@ skills/quality-gates/
   templates/
     typescript/             biome.json, vitest.config.ts, fta.json, cccc.toml, knip.json,
                             .dependency-cruiser.cjs, .jscpd.json, file-length.json,
-                            pr-size.json, husky hooks, cccc, file-length, PR size,
-                            ratchet and threshold-check scripts, verify.yml, AGENTS.md
-                            block; optional Stryker config, package fragment and
-                            mutation.yml
+                            pr-size.json, husky hooks, cccc, file-length, PR size, new
+                            dependency, ratchet and threshold-check scripts, verify.yml,
+                            AGENTS.md block; optional Stryker config, package fragment
+                            and mutation.yml
     python/                 pyproject.toml fragment (with import-linter contracts),
                             .pre-commit-config.yaml, .jscpd.json, file-length.toml,
-                            pr-size.toml, skip, file-length, PR size, ratchet and
-                            threshold-check scripts, verify.yml, AGENTS.md block;
+                            pr-size.toml, skip, file-length, PR size, new dependency,
+                            ratchet and threshold-check scripts, verify.yml, AGENTS.md
+                            block;
                             optional mutmut fragment, mutation score script and
                             mutation.yml
 .claude-plugin/             Claude Code marketplace and plugin manifests

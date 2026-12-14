@@ -67,6 +67,18 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      # Agents add packages that do not exist (a hallucinated name) or loose ranges. Lists the
+      # dependencies this pull request adds to any package.json, checks each on the npm
+      # registry and fails on one the registry does not have or one not pinned exactly
+      # (`pnpm add -E`). Before the install, so a hallucinated name is named here and not in a
+      # resolver error. Prints one line when no dependency is added. CI only: it needs the
+      # network. A private registry: add `--registry <url>`.
+      - name: New dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/new-deps.ts --base "$BASE_SHA"
+
       - run: pnpm install --frozen-lockfile
 
       # A pull request may tighten a threshold, never loosen it: scripts/thresholds-check.ts compares

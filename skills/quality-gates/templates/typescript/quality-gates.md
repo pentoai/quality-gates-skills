@@ -15,6 +15,7 @@ say a change is done.
 | Tests and coverage | `pnpm test` (Vitest, v8 coverage) | a test fails, or coverage drops below the floors in `vitest.config.ts` |
 | Diff coverage | diff-cover on `coverage/lcov.info` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
 | Pull request size | `node scripts/pr-size.ts --base origin/main` (`pr-size.json`; the `pr-size` job in `verify.yml`, pull requests only) | the pull request adds plus deletes more than `maxLines` lines; lockfiles and generated paths in `exclude` do not count |
+| New dependencies | `node scripts/new-deps.ts --base origin/main` (the `New dependencies` step in `verify.yml`, pull requests only) | a dependency the pull request adds to a `package.json` is not on npm, its version was never published, or it is not pinned to an exact `x.y.z` |
 | File maintainability | `pnpm metrics:fta` (`fta.json`) | a file's FTA score is above `score_cap` |
 | File length | `pnpm metrics:file-length` (`file-length.json`: `maxLines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `maxLines`; it prints each path, its line count and the limit |
 | Duplication | `pnpm metrics:jscpd` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -81,6 +82,10 @@ the change into smaller pull requests that each do one thing (a refactor first, 
 feature; one module at a time) and open them in order. Never raise `maxLines` in `pr-size.json`,
 add source paths to `exclude`, or add the `large-pr` label: only a person adds it, for a change
 that cannot be split.
+
+New dependencies: add a package only after checking its real name on npmjs.com, and pin it with
+`pnpm add -E name@x.y.z`. When the `New dependencies` step fails, fix the name or drop the
+package; never switch to a range, a tag, a git or file dependency to pass.
 
 A pull request that loosens a threshold fails CI: the `Thresholds not loosened` step compares
 every cap and floor with the base branch and prints `file key: base -> head` for each one

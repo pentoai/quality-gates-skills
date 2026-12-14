@@ -17,6 +17,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
 | Diff coverage | diff-cover on `coverage.xml` in `verify.yml` (pull requests only, CI only) | under 80% of the lines the pull request changes are covered; it lists each file and its missing lines. Files excluded from coverage are skipped |
 | Pull request size | `python3 scripts/check_pr_size.py --base origin/main` (`pr-size.toml`; the `pr-size` job in `verify.yml`, pull requests only) | the pull request adds plus deletes more than `max-lines` lines; lockfiles and generated paths in `exclude` do not count |
+| New dependencies | `python3 scripts/check_new_deps.py --base origin/main` (the `New dependencies` step in `verify.yml`, pull requests only) | a dependency the pull request adds to a `pyproject.toml` is not on PyPI, its version was never published, or it is not pinned with `==x.y.z` |
 | Function complexity | `uv run complexipy` (cognitive); Ruff `C901` and `PLR091x` (cyclomatic, size) | a function is above a limit |
 | File length | `uv run python scripts/check_file_length.py` (the `file-length` hook; `file-length.toml`: `max-lines`, `include`, `exclude`; tests, generated files and lockfiles are excluded) | a source file has more lines than `max-lines`; it prints each path, its line count and the limit |
 | Duplication | `uv run pre-commit run jscpd --all-files` (`.jscpd.json`) | duplication is above `threshold` % |
@@ -88,6 +89,11 @@ Split the change into smaller pull requests that each do one thing (a refactor f
 feature; one module at a time) and open them in order. Never raise `max-lines` in
 `pr-size.toml`, add source paths to `exclude`, or add the `large-pr` label: only a person adds
 it, for a change that cannot be split.
+
+New dependencies: add a package only after checking its real name on pypi.org, and pin it with
+`uv add "name==x.y.z"` (`uv add` alone writes `>=`). When the `New dependencies` step fails,
+fix the name or drop the package; never switch to a range, a wildcard, a URL or a git source
+to pass.
 
 A pull request that loosens a threshold fails CI: the `Thresholds not loosened` step compares
 every cap and floor with the base branch and prints `file key: base -> head` for each one
