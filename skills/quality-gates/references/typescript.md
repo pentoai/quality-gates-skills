@@ -43,6 +43,9 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | package manager, build step, default branch |
 | `package-fragment.json` | merge into `package.json` | `typecheck` per framework; keep existing scripts that do other jobs |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | commands per package manager |
+| `stryker.config.json` | `stryker.config.json` (optional, see "Mutation testing (optional)") | `mutate` to the logic layers `coverage.include` gates; `thresholds.break` to the measured score |
+| `mutation-package-fragment.json` | merge into `package.json` (optional) | nothing; never add `mutation` to `verify` |
+| `github/workflows/mutation.yml` | `.github/workflows/mutation.yml` (optional) | `SOURCE_DIR` and the test filters to match `mutate`; the cron day |
 
 Then:
 
@@ -416,6 +419,64 @@ For a web app with critical flows, add Playwright: `pnpm create playwright` (cho
 `e2e/` as the folder). Add `"test:e2e": "playwright test"`, exclude `e2e/**` from Vitest, and
 add a separate CI job that runs `pnpm exec playwright install --with-deps chromium` and
 `pnpm test:e2e`. Keep it out of the commit hook.
+
+## Mutation testing (optional)
+
+Not a default gate. Skip it unless the user asks for it, or the repo has tests with
+meaningful coverage (the vitest floors are met in the logic layers). Coverage shows that a
+line ran, not that a test would notice it changing: Stryker changes the code in small ways (a
+`>` becomes `>=`, a branch is dropped) and reruns the tests, and a mutant no test catches is
+a gap. It is slow, so it never runs in `verify`, a hook or `verify.yml`. `mutation.yml` runs
+it every Monday and on demand, on the source files changed since a base (the last 7 days by
+default), and fails when their score is under `thresholds.break`.
+
+Install the pinned versions from `mutation-package-fragment.json`:
+
+```sh
+pnpm add -D -E @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
+```
+
+Then:
+
+- Copy `stryker.config.json` and set `mutate` to the logic layers that `coverage.include`
+  gates in `vitest.config.ts`. A file no unit test is meant to cover (UI, service drivers)
+  only adds `NoCoverage` mutants.
+- Copy `github/workflows/mutation.yml` to `.github/workflows/`. The workflow passes the
+  changed files as `--mutate`, which replaces `mutate`, so keep `SOURCE_DIR` and its test and
+  declaration filters in step with it.
+- Merge `mutation-package-fragment.json`: it adds `pnpm mutation`. Never add it to `verify`,
+  `metrics:check` or a hook.
+- Add `.stryker-tmp/` and `reports/mutation/` to `.gitignore`. Stryker deletes its sandbox
+  after a run, but a killed run leaves `.stryker-tmp/`, a copy of the code that knip, jscpd
+  and FTA would scan.
+- Measure the starting score and set `thresholds.break` (`calibration.md`, §5). JSON holds no
+  comments: write the score and its target in the quality-gates section of the agent
+  instructions, with the rule that it only goes up.
+
+Run one file locally with `pnpm mutation --mutate src/lib/billing.ts`, and the whole set with
+`pnpm mutation`. The clear-text report lists each surviving mutant with its diff; the HTML
+report is `reports/mutation/mutation.html` (CI uploads it as the `mutation-report`
+artifact). The score is the share of detected mutants (killed or timed out) among those plus
+survived and `NoCoverage` ones.
+
+Why the template looks as it does (Stryker ignores keys ending in `_comment`, which hold
+these reasons in the file):
+
+- `tsconfigFile` names a file that does not exist. Stryker rewrites the named tsconfig
+  through TypeScript's JavaScript API, which TypeScript 7 does not have, and stops with
+  `ts.parseConfigFileTextToJson is not a function`. Vitest strips types, so the mutants still
+  run. On TypeScript 5 or 6 whose tsconfig `extends` a file outside the repo root, set it back
+  to `tsconfig.json`.
+- There is no `@stryker-mutator/typescript-checker` for the same reason. A mutant that would
+  not type-check can survive; it is not a test gap, so leave it.
+- `plugins` names the Vitest runner: pnpm does not put it next to `@stryker-mutator/core`,
+  where Stryker looks, and Stryker otherwise stops with `Cannot find TestRunner plugin
+  "vitest"`.
+
+An equivalent mutant (one that changes no behaviour) cannot be killed: disable it in place
+with the reason, `// Stryker disable next-line EqualityOperator: same result at the bound`.
+The threshold check in `verify.yml` does not read `thresholds.break`, so a lowered break is
+caught in review only.
 
 ## Other CI providers
 

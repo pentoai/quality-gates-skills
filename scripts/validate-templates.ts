@@ -13,6 +13,9 @@
  * And that each verify.yml runs pinned diff-cover on pull requests only, after the tests that
  * write its coverage report, against `origin/$BASE_REF`, and that no hook runs it; the
  * TypeScript workflow installs uv with a SHA-pinned setup-uv first.
+ *
+ * And that mutation testing stays opt-in: each mutation.yml runs only on a schedule or by
+ * hand, and no verify.yml, git hook or package.json fragment runs Stryker or mutmut.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -209,6 +212,54 @@ export function diffCoverProblems(templates: string): string[] {
 	return problems;
 }
 
+/** Each mutation workflow and the command it must run. */
+const mutationWorkflows: Record<string, RegExp> = {
+	"typescript/github/workflows/mutation.yml": /\bpnpm exec stryker run\b/,
+	"python/github/workflows/mutation.yml":
+		/\buv run --group mutation python scripts\/check_mutation_score\.py\b/,
+};
+const MUTATION_TRIGGERS = ["schedule", "workflow_dispatch"];
+const anyMutation = /\bstryker\b|\bmutmut\b|check_mutation_score/;
+
+/** Problems with where mutation testing runs, under the templates folder `templates`. */
+export function mutationProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [file, command] of Object.entries(mutationWorkflows)) {
+		const path = join(templates, file);
+		const text = readFileSync(path, "utf8");
+		if (!command.test(runCommands(text)))
+			problems.push(
+				`${path}: no mutation testing step (expected ${command.source})`,
+			);
+		const doc: unknown = parseYaml(text);
+		const on = isRecord(doc) && isRecord(doc.on) ? Object.keys(doc.on) : [];
+		const extra = on.filter((trigger) => !MUTATION_TRIGGERS.includes(trigger));
+		const missing = MUTATION_TRIGGERS.filter(
+			(trigger) => !on.includes(trigger),
+		);
+		if (extra.length > 0 || missing.length > 0)
+			problems.push(
+				`${path}: must run on ${MUTATION_TRIGGERS.join(" and ")} only (found ${on.join(", ") || "none"}); mutation testing is too slow for every push`,
+			);
+	}
+	const workflows = Object.keys(diffCover).map((file) => join(templates, file));
+	for (const path of workflows) {
+		if (anyMutation.test(runCommands(readFileSync(path, "utf8"))))
+			problems.push(
+				`${path}: runs mutation testing; it belongs in mutation.yml only (opt-in, scheduled)`,
+			);
+	}
+	const others = [...audits.hooks, "typescript/package-fragment.json"];
+	for (const file of others) {
+		const path = join(templates, file);
+		if (anyMutation.test(uncommented(readFileSync(path, "utf8"))))
+			problems.push(
+				`${path}: runs mutation testing; it belongs in mutation.yml only (opt-in, scheduled)`,
+			);
+	}
+	return problems;
+}
+
 function main(): number {
 	let checked = 0;
 	let failed = 0;
@@ -242,7 +293,12 @@ function main(): number {
 	const coverage = diffCoverProblems(roots[0] ?? "");
 	for (const problem of coverage) console.error(problem);
 	console.log(`Diff coverage placement: ${coverage.length} problem(s).`);
-	return problems.length + thresholds.length + coverage.length > 0 ? 1 : 0;
+	const mutation = mutationProblems(roots[0] ?? "");
+	for (const problem of mutation) console.error(problem);
+	console.log(`Mutation testing placement: ${mutation.length} problem(s).`);
+	const total =
+		problems.length + thresholds.length + coverage.length + mutation.length;
+	return total > 0 ? 1 : 0;
 }
 
 if (process.argv[1] === import.meta.filename) process.exit(main());

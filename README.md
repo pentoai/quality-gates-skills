@@ -72,6 +72,12 @@ A repo with both languages gets both recipes, with one hook manager and one CI w
 skill also covers npm, yarn and bun, Next.js and Vite, monorepos, FastAPI and Django, Python in
 a subdirectory, and repos that already use ESLint, Prettier, Jest, Black or pyright.
 
+Optional, and only when you ask or the tests already have meaningful coverage: mutation
+testing ([Stryker](https://stryker-mutator.io) / [mutmut](https://github.com/boxed/mutmut)),
+which shows whether the tests catch a change rather than just run the line. It runs from its
+own `mutation.yml`, weekly and on demand, on the files changed since a base, and fails under
+a minimum score that only goes up. It is never part of the hooks or `verify.yml`.
+
 ## Existing codebases
 
 Most codebases do not meet every target on day one. The skill measures each gate first, fixes
@@ -114,12 +120,13 @@ skills/quality-gates/
     typescript/             biome.json, vitest.config.ts, fta.json, cccc.toml, knip.json,
                             .dependency-cruiser.cjs, .jscpd.json, file-length.json, husky
                             hooks, cccc, file-length, ratchet and threshold-check
-                            scripts, verify.yml,
-                            AGENTS.md block
+                            scripts, verify.yml, AGENTS.md block; optional Stryker
+                            config, package fragment and mutation.yml
     python/                 pyproject.toml fragment (with import-linter contracts),
                             .pre-commit-config.yaml, .jscpd.json, file-length.toml,
                             skip, file-length, ratchet and threshold-check scripts,
-                            verify.yml, AGENTS.md block
+                            verify.yml, AGENTS.md block; optional mutmut fragment,
+                            mutation score script and mutation.yml
 .claude-plugin/             Claude Code marketplace and plugin manifests
 ```
 

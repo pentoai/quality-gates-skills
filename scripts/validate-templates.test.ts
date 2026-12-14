@@ -12,6 +12,7 @@ import { test } from "node:test";
 import {
 	auditProblems,
 	diffCoverProblems,
+	mutationProblems,
 	thresholdProblems,
 } from "./validate-templates.ts";
 
@@ -251,4 +252,103 @@ test("diff coverage: fails when a hook runs diff-cover", () => {
 	assert.deepEqual(problems, [
 		`<t>/${hook}: runs diff-cover; it belongs in verify.yml only (a commit has no pull request base)`,
 	]);
+});
+
+test("mutation: passes on the shipped templates", () => {
+	assert.deepEqual(mutationProblems(templates), []);
+});
+
+for (const lang of ["typescript", "python"]) {
+	const workflow = `${lang}/github/workflows/mutation.yml`;
+
+	test(`mutation: fails when the ${lang} mutation.yml also runs on pull requests`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text.replace("on:\n", "on:\n  pull_request:\n    branches: [main]\n"),
+			},
+			mutationProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(
+			problems[0] ?? "",
+			/mutation\.yml: must run on schedule and workflow_dispatch only \(found pull_request, schedule, workflow_dispatch\)/,
+		);
+	});
+
+	test(`mutation: fails when the ${lang} mutation.yml has no schedule`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) => text.replace(/ {2}schedule:\n(?: {4}.*\n)+/, ""),
+			},
+			mutationProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0] ?? "", /found workflow_dispatch\)/);
+	});
+
+	test(`mutation: fails when the ${lang} mutation.yml runs no mutation tool`, () => {
+		const problems = check(
+			{
+				[workflow]: (text) =>
+					text
+						.replaceAll("pnpm exec stryker run", "echo skipped")
+						.replaceAll(
+							"uv run --group mutation python scripts/check_mutation_score.py",
+							"echo skipped",
+						),
+			},
+			mutationProblems,
+		);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0] ?? "", /no mutation testing step/);
+	});
+}
+
+test("mutation: fails when verify.yml runs Stryker", () => {
+	const problems = check(
+		{
+			[tsWorkflow]: (text) =>
+				text.replace(
+					"run: pnpm verify",
+					"run: pnpm verify && pnpm exec stryker run",
+				),
+		},
+		mutationProblems,
+	);
+	assert.deepEqual(problems, [
+		`<t>/${tsWorkflow}: runs mutation testing; it belongs in mutation.yml only (opt-in, scheduled)`,
+	]);
+});
+
+test("mutation: fails when a pre-commit hook or the verify script runs mutation testing", () => {
+	const problems = check(
+		{
+			"python/.pre-commit-config.yaml": (text) =>
+				`${text}\n# mutmut is fine in a comment\n      - id: mutmut\n        entry: uv run mutmut run\n`,
+			"typescript/package-fragment.json": (text) =>
+				text.replace('"verify": "', '"verify": "stryker run && '),
+		},
+		mutationProblems,
+	);
+	assert.equal(problems.length, 2);
+	assert.match(
+		problems[0] ?? "",
+		/\.pre-commit-config\.yaml: runs mutation testing/,
+	);
+	assert.match(
+		problems[1] ?? "",
+		/package-fragment\.json: runs mutation testing/,
+	);
+});
+
+test("mutation: a comment in a hook that names mutmut is not a run", () => {
+	const problems = check(
+		{
+			"typescript/husky/pre-commit": (text) =>
+				`${text}\n# Stryker and mutmut run in mutation.yml, not here.\n`,
+		},
+		mutationProblems,
+	);
+	assert.deepEqual(problems, []);
 });

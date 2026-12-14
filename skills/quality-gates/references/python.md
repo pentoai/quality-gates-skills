@@ -29,6 +29,9 @@ system Node when there is one and downloads one otherwise).
 | `scripts/check_todos.py` | `scripts/check_todos.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
+| `mutmut-fragment.toml` | merge into `pyproject.toml` (optional, see "Mutation testing (optional)") | `source_paths` and the test path for the layout; `min-score` to the measured score |
+| `scripts/check_mutation_score.py` | `scripts/check_mutation_score.py` (optional) | nothing |
+| `github/workflows/mutation.yml` | `.github/workflows/mutation.yml` (optional) | the cron day |
 
 Then:
 
@@ -413,6 +416,53 @@ add `stages: [pre-push]` to those hooks and `default_install_hook_types: [pre-co
 pre-push]` at the top of the config, then run `uv run pre-commit install` again. In CI and
 in the one command, add `--hook-stage pre-push`: hooks without `stages` run in every stage, so
 `uv run pre-commit run --all-files --hook-stage pre-push` runs all of them.
+
+## Mutation testing (optional)
+
+Not a default gate. Skip it unless the user asks for it, or the repo has tests with
+meaningful coverage (`fail_under` is met in the logic layers). Coverage shows that a line
+ran, not that a test would notice it changing: mutmut changes the code in small ways (a `>`
+becomes `>=`, a constant changes) and reruns the tests, and a mutant no test catches is a
+gap. It is slow, so it never runs in a pre-commit hook or `verify.yml`. `mutation.yml` runs
+it every Monday and on demand, on the source files changed since a base (the last 7 days by
+default), and fails when their score is under `min-score`.
+
+Install the pinned version into its own dependency group, so `uv sync` and the hooks never
+install it (this writes the `[dependency-groups]` entry of `mutmut-fragment.toml`):
+
+```sh
+uv add --group mutation mutmut==3.10.0
+```
+
+Then:
+
+- Merge `[tool.mutmut]` and `[tool.mutation-score]` from `mutmut-fragment.toml` into
+  `pyproject.toml`. `source_paths` is the code to mutate: the same logic layers as
+  `[tool.coverage.run] source`.
+- Copy `scripts/check_mutation_score.py` and `github/workflows/mutation.yml` (to
+  `.github/workflows/`).
+- Add `mutants/` to `.gitignore` and `"**/mutants/**"` to `ignore` in `.jscpd.json`: mutmut
+  copies the code there, and jscpd does not read `.gitignore`.
+- Measure the starting score and set `min-score` (`calibration.md`, §5), with the target in a
+  comment when it is under the template's 60 (`min-score = 45  # target 60`).
+
+The script reads `[tool.mutmut] source_paths`, lists the `.py` files under it that changed
+between the base and `HEAD` (test files skipped), and runs `mutmut run` on their mutants
+only. The score is the share of detected mutants (killed or timed out) among those plus
+`survived` and `no tests` ones; skipped and suspicious mutants are left out. Below
+`min-score` it exits 1 and lists each undetected mutant; `uv run --group mutation mutmut show
+<name>` prints its diff. It exits 0 when no source file changed, or when the changed files
+hold no mutable code (mutmut then prints a `Filtered for specific mutants, but nothing
+matches` traceback first). It exits 2 when git, mutmut or the config fails, or a mutant in
+scope was left unchecked.
+
+Run it locally with `uv run --group mutation python scripts/check_mutation_score.py --base
+origin/main`, or `--all` for every file. mutmut forks a worker per mutant, so it runs on
+Linux and macOS; on Windows it falls back to the much slower `spawn`.
+
+An equivalent mutant (one that changes no behaviour) cannot be killed: exclude its line in
+place with the reason, `# pragma: no mutate  (same result at the bound)`. The threshold check
+in `verify.yml` does not read `min-score`, so a lowered minimum is caught in review only.
 
 ## Other CI providers
 

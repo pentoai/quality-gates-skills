@@ -5,9 +5,10 @@
  * Run `pnpm pins [--strict]`. It always exits 0 unless `--strict` is set, and then it exits
  * 1 when a row is outdated or unknown.
  *
- * Covers npm devDependencies in `package-fragment.json`, jscpd, the cccc version, the
- * gitleaks version (`GITLEAKS_VERSION` in the hooks and verify.yml), the tools `uvx` runs
- * in the verify.yml templates (`pip-audit==x.y.z`, `diff-cover==x.y.z`, looked up on PyPI)
+ * Covers npm devDependencies in `package-fragment.json` and
+ * `mutation-package-fragment.json`, jscpd, the cccc version, the gitleaks version
+ * (`GITLEAKS_VERSION` in the hooks and verify.yml), the tools `uvx` runs in the verify.yml
+ * templates (`pip-audit==x.y.z`, `diff-cover==x.y.z`, looked up on PyPI)
  * and GitHub Actions pinned by SHA. A gitleaks, pip-audit or diff-cover pin that is not an
  * exact version (a tag such as `latest` or `v8`, or no version) is `unparsed`. Other Python package pins (ruff, mypy, pre-commit revs)
  * are out of scope. For cccc
@@ -131,7 +132,7 @@ export function parsePins(
 		else if (uvxTool.test(text)) parsed = parseUvxTool(file, line, text);
 		else if (basename(file) === "cccc-install.ts")
 			parsed = parseCccc(file, line, text);
-		else if (basename(file) === "package-fragment.json") {
+		else if (basename(file).endsWith("package-fragment.json")) {
 			if (/"devDependencies"\s*:/.test(text)) inDevDeps = true;
 			else if (inDevDeps && /^\s*}/.test(text)) inDevDeps = false;
 			else if (inDevDeps) parsed = parseDevDependency(file, line, text);

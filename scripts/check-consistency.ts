@@ -15,7 +15,10 @@
  *    column in SKILL.md and README.md, and every `--fail-under=N` in calibration.md and the
  *    other docs names the same value; diff-cover's version agrees wherever it is pinned;
  * 9. the TODO tags in each template's todo-check script (`TAGS`) equal every tag list in the
- *    docs (`TODO`, `FIXME`, ... or `HACK`), and each doc names the `#123` reference form.
+ *    docs (`TODO`, `FIXME`, ... or `HACK`), and each doc names the `#123` reference form;
+ * 10. the optional mutation testing pins agree: every `@stryker-mutator/<pkg>@x.y.z` in the
+ *    docs equals `mutation-package-fragment.json`, and every `mutmut==x.y.z` equals
+ *    `mutmut-fragment.toml`.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -405,6 +408,9 @@ function checkIgnores(): void {
 			json(`${py}/.jscpd.json`).ignore,
 		),
 		"knip.json ignore": JSON.stringify(json(`${ts}/knip.json`).ignore),
+		"stryker.config.json ignorePatterns": JSON.stringify(
+			json(`${ts}/stryker.config.json`).ignorePatterns,
+		),
 		"file-length.json exclude": JSON.stringify(
 			json(`${ts}/file-length.json`).exclude,
 		),
@@ -637,6 +643,57 @@ function checkTodoTags(): void {
 	}
 }
 
+// 10. Mutation testing pins.
+
+function checkMutationPins(): void {
+	const fragment = `${templates}/typescript/mutation-package-fragment.json`;
+	const devDeps = dig(json(fragment), "devDependencies");
+	const stryker = new Map(
+		Object.entries(isRecord(devDeps) ? devDeps : {}).filter(([name]) =>
+			name.startsWith("@stryker-mutator/"),
+		),
+	);
+	if (stryker.size === 0)
+		fail(`${fragment}: no @stryker-mutator devDependencies`);
+	const mutmutFragment = `${templates}/python/mutmut-fragment.toml`;
+	const group = dig(toml(mutmutFragment), "dependency-groups", "mutation");
+	const mutmut = (Array.isArray(group) ? group : [])
+		.map((item) => /^mutmut==(\d+\.\d+\.\d+)$/.exec(String(item))?.[1])
+		.find(Boolean);
+	if (!mutmut)
+		fail(
+			`${mutmutFragment}: no exact mutmut pin in [dependency-groups] mutation`,
+		);
+	const docs = [
+		`${skill}/SKILL.md`,
+		"README.md",
+		...walk(`${skill}/references`),
+		...walk(templates),
+	].filter((file) => /\.(md|ya?ml|toml)$/.test(file));
+	for (const file of docs) {
+		const text = read(file);
+		for (const m of text.matchAll(
+			/(@stryker-mutator\/[a-z-]+)@(\d+\.\d+\.\d+)/g,
+		)) {
+			const pinned = stryker.get(m[1] ?? "");
+			if (m[2] !== pinned)
+				fail(
+					`${file}: ${m[1]}@${m[2]} differs from ${fragment} (${pinned ?? "not pinned"})`,
+				);
+		}
+		for (const m of text.matchAll(/mutmut==(\d+\.\d+\.\d+)/g)) {
+			if (m[1] !== mutmut)
+				fail(
+					`${file}: mutmut ${m[1]} differs from ${mutmutFragment} (${mutmut})`,
+				);
+		}
+	}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 checkTemplateTable("typescript");
 checkTemplateTable("python");
 checkThresholds();
@@ -648,6 +705,7 @@ checkRemediation();
 checkSuppressions();
 checkDiffCoverage();
 checkTodoTags();
+checkMutationPins();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);

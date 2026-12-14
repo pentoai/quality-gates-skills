@@ -3,6 +3,25 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.14.0] - 2026-12-14
+
+- Optional mutation testing for both templates, off by default. SKILL.md tells the agent to
+  skip it unless the user asks or the tests already have meaningful coverage. TypeScript:
+  `stryker.config.json` (Vitest runner, `thresholds.break` 60) and
+  `mutation-package-fragment.json` (`@stryker-mutator/core` and `vitest-runner` 10.1.1,
+  `pnpm mutation`). Python: `mutmut-fragment.toml` (`mutmut==3.10.0` in a `mutation`
+  dependency group, `[tool.mutmut]`, `[tool.mutation-score] min-score = 60`) and
+  `scripts/check_mutation_score.py`, which runs mutmut on the changed files' mutants and exits
+  1 under the minimum, 2 on a tool or config failure. Each template has its own
+  `mutation.yml`, which runs every Monday and by hand (`base` and `all` inputs) on the source
+  files changed since a base. Neither runs in `verify`, a hook or `verify.yml`.
+- `calibration.md` §5 says how to measure the starting score, set the floor and raise it only
+  upward. `pnpm test` covers the score script with a fake mutmut. `node
+  scripts/validate-templates.ts` fails when a `mutation.yml` gets a push or pull request
+  trigger, or a hook, `verify.yml` or `package-fragment.json` runs Stryker or mutmut.
+  `pnpm consistency` checks that the Stryker and mutmut versions in the docs match the
+  fragments. `pnpm pins` reads `mutation-package-fragment.json` too.
+
 ## [0.13.0] - 2026-12-12
 
 - Both templates refuse a `TODO`, `FIXME`, `XXX` or `HACK` comment that does not name the

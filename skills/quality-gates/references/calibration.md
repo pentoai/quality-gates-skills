@@ -191,6 +191,53 @@ To find out what can be tightened now (limits lowered, coverage floors raised), 
 in `SKILL.md` ("Audit an existing setup"): it measures every gate with the commands in §2 and
 proposes only tighter thresholds.
 
+## 5. Mutation score (optional)
+
+Only when the repo adopts the optional mutation testing gate ("Mutation testing (optional)"
+in the language's reference). The minimum is a floor: `thresholds.break` in
+`stryker.config.json`, `[tool.mutation-score] min-score` in `pyproject.toml`. The template's
+60 is the target.
+
+**Measure the starting score** over every file the gate mutates, before you set the floor:
+
+| | Measure with | Read |
+| --- | --- | --- |
+| TypeScript | `pnpm mutation`, or run `mutation.yml` by hand with `all` checked | the `All files` row, `% Mutation score` `total` column |
+| Python | `uv run --group mutation python scripts/check_mutation_score.py --all`, or `mutation.yml` with `all` | `mutation score N%` in the last line |
+
+Both print the score whether the run passes or not. On a large codebase the full run takes
+hours: run it once, in CI or overnight, not in a loop.
+
+**Set the floor:**
+
+- **At or above the target:** keep the target.
+- **Under the target:** set the floor to the measured score rounded down to the next 5 (52.8
+  becomes 50), and record the target: `min-score = 50  # target 60` in `pyproject.toml`, or,
+  for `stryker.config.json`, in the quality-gates section of the agent instructions. A run
+  that scores at the floor passes, so the gate is green on day one.
+- **Under 30:** the tests mostly run code without checking what it returns. Tell the user,
+  and add assertions to the core logic before adopting the gate; a floor this low proves
+  little.
+
+The weekly run scores only the files changed since the base, so its score moves more than
+the total: a week that touched one well-tested file scores high, one that touched a legacy
+module scores low. A changed file under the floor is the signal the gate exists for: its
+tests do not pin its behaviour.
+
+**Ratchet upward only.** Raise the floor when the weekly runs show the tests got stronger:
+after four scheduled runs in a row that each scored at least 5 points above it, raise it to
+the lowest of those four scores rounded down to the next 5, never above the target unless the
+user asks. Raise it in its own commit with the scores in the message ("Raise the mutation
+floor from 50 to 60: last four runs 68, 71, 66, 74"). Never lower it to let a run pass. When
+a run fails, add tests that kill the listed survivors, or delete the code no test needs. An
+equivalent mutant (one that changes no behaviour) is disabled in place with a reason
+(`// Stryker disable next-line <mutator>: <why>`, `# pragma: no mutate  (<why>)`), never by
+lowering the floor. Lower it only when the user asks, in its own commit, with the reason.
+
+Neither `metrics:ratchet` nor `metrics_ratchet.py` reads the mutation score, and the
+threshold check in `verify.yml` does not watch the floor: raising it is a manual edit, and a
+lowered floor is caught in review only.
+
 ## Fixing a failing gate
 
 A failing gate points at code. The cheapest move is to loosen the gate; take the fix below

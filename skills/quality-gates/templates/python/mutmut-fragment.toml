@@ -1,0 +1,21 @@
+# Optional mutation testing (opt-in, not part of pre-commit or verify.yml). mutmut changes the
+# source in small ways and reruns the tests; a change no test notices is a gap that line
+# coverage does not show. .github/workflows/mutation.yml runs it weekly and on demand, on the
+# files changed since a base, through scripts/check_mutation_score.py. Merge these tables into
+# pyproject.toml.
+
+[dependency-groups]
+# Its own group, so `uv sync` and the hooks never install it: `uv run --group mutation ...`.
+mutation = ["mutmut==3.10.0"]
+
+[tool.mutmut]
+# The code to mutate, and the tests to run against each mutant. Adjust `src/` and `tests/`
+# for another layout.
+source_paths = ["src/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+
+[tool.mutation-score]
+# The minimum mutation score (%) of the mutated files: killed and timed-out mutants over
+# those plus survivors and mutants no test runs. Raise it as tests improve, never lower it
+# (calibration.md, "Mutation score").
+min-score = 60

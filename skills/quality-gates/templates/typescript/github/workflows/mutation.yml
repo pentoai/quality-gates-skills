@@ -1,0 +1,96 @@
+# Optional mutation testing (opt-in). Stryker changes the source in small ways (a `>` becomes
+# `>=`, a branch is dropped) and reruns the tests; a mutant no test catches is a gap that line
+# coverage does not show. It is slow, so it runs weekly and on demand, on the source files
+# changed since a base, and never in verify.yml or a git hook. It fails when the score of the
+# mutated files is under `thresholds.break` in stryker.config.json.
+name: mutation
+
+on:
+  schedule:
+    # Mondays 04:17 UTC: the files changed on the default branch in the last 7 days.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Mutate the files changed since this ref (empty means the last 7 days)
+        required: false
+        default: ""
+      all:
+        description: Mutate every file in `mutate` (calibration; slow)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  # A run takes long; a second one queues instead of cancelling the first.
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The changed files are diffed against a base commit, so the history must be present.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Lists the changed source files as Stryker's comma-separated `--mutate` value. Keep
+      # SOURCE_DIR and the test and declaration filters in step with `mutate` in
+      # stryker.config.json: `--mutate` replaces it.
+      - name: Changed source files
+        id: changed
+        env:
+          BASE: ${{ inputs.base }}
+          SOURCE_DIR: src
+        run: |
+          if [ -z "$BASE" ]; then
+            BASE=$(git rev-list -1 --before="7 days ago" HEAD)
+          fi
+          if [ -z "$BASE" ]; then
+            # History younger than 7 days: compare with the empty tree, so every file counts.
+            BASE=$(git hash-object -t tree /dev/null)
+          fi
+          files=$(git diff --name-only --diff-filter=AMR "$BASE" HEAD -- "$SOURCE_DIR" \
+            | grep -E '\.tsx?$' | grep -Ev '\.(test|spec)\.tsx?$|\.d\.ts$' | paste -sd, - || true)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+
+      - name: Stryker
+        if: inputs.all || steps.changed.outputs.files != ''
+        env:
+          ALL: ${{ inputs.all }}
+          FILES: ${{ steps.changed.outputs.files }}
+        run: |
+          if [ "$ALL" = true ]; then
+            pnpm exec stryker run
+          else
+            pnpm exec stryker run --mutate "$FILES"
+          fi
+
+      - name: Nothing to mutate
+        if: ${{ !inputs.all && steps.changed.outputs.files == '' }}
+        env:
+          BASE: ${{ steps.changed.outputs.base }}
+        run: echo "No source file under src changed since $BASE; nothing to mutate."
+
+      # The HTML report shows each surviving mutant in its file. Kept for 14 days.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (inputs.all || steps.changed.outputs.files != '') }}
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          retention-days: 14
+          if-no-files-found: ignore

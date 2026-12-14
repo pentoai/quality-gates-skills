@@ -279,6 +279,15 @@ describe("check-pins", () => {
 		);
 		assert.deepEqual(gitleaks.map((pin) => pin.file).sort(), gitleaksFiles);
 		assert.equal(new Set(gitleaks.map((pin) => pin.version)).size, 1);
+		const stryker = found.filter(
+			(item): item is Pin =>
+				isPin(item) &&
+				item.file === "typescript/mutation-package-fragment.json",
+		);
+		assert.deepEqual(stryker.map((pin) => pin.name).sort(), [
+			"@stryker-mutator/core",
+			"@stryker-mutator/vitest-runner",
+		]);
 		assert.match(gitleaks[0]?.version ?? "", /^\d+\.\d+\.\d+$/);
 	});
 

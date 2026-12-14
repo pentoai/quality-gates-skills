@@ -411,3 +411,44 @@ test("fails naming TODO comments when its remediation row is missing", () => {
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /gate "TODO comments" has no row/);
 });
+
+const pythonRef = "skills/quality-gates/references/python.md";
+const typescriptRef = "skills/quality-gates/references/typescript.md";
+
+test("fails when a doc names a mutmut version the fragment does not pin", () => {
+	const result = runCheck(validFiles, {
+		[pythonRef]: (text) => text.replace("mutmut==3.10.0", "mutmut==3.9.0"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/python\.md: mutmut 3\.9\.0 differs from .*mutmut-fragment\.toml \(3\.10\.0\)/,
+	);
+});
+
+test("fails when a doc names a Stryker version the fragment does not pin", () => {
+	const result = runCheck(validFiles, {
+		[typescriptRef]: (text) =>
+			text.replace(
+				"@stryker-mutator/vitest-runner@10.1.1",
+				"@stryker-mutator/vitest-runner@10.0.0",
+			),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/typescript\.md: @stryker-mutator\/vitest-runner@10\.0\.0 differs from .*mutation-package-fragment\.json \(10\.1\.1\)/,
+	);
+});
+
+test("fails when stryker.config.json stops ignoring the agent folders", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/typescript/stryker.config.json": (text) =>
+			text.replace('".agents",', ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stderr,
+		/stryker\.config\.json ignorePatterns does not list \.agents/,
+	);
+});
