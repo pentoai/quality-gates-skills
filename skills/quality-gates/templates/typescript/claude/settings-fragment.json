@@ -6,7 +6,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/claude-post-edit.ts",
+						"command": "node --no-warnings \"$CLAUDE_PROJECT_DIR\"/scripts/claude-post-edit.ts",
 						"timeout": 60
 					}
 				]

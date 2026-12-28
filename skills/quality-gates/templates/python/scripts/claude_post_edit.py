@@ -4,9 +4,9 @@ The agent hears about a finding now and not at commit time, many edits later. Fo
 linter only; types, tests and metrics stay in the pre-commit hooks and CI.
 
 Claude Code sends the tool call as JSON on stdin. Exit codes follow its hook contract: 0 is
-silent (clean, fixed, not our file, or uv or ruff is not installed), 2 feeds stderr back to the
-agent (findings that `ruff check --fix` could not fix), and 1 shows stderr to the person without
-stopping the agent (the payload could not be read).
+silent (clean, fixed, not our file, or uv or ruff is not installed or cannot start), 2 feeds
+stderr back to the agent (findings that `ruff check --fix` could not fix), and 1 shows stderr to
+the person without stopping the agent (the payload could not be read).
 
 Standard library only, and run with `python3` rather than `uv run`, so that it can say when uv
 is the missing tool.
@@ -15,8 +15,7 @@ is the missing tool.
 from __future__ import annotations
 
 import json
-import re
-import shutil
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,14 +23,16 @@ from pathlib import Path
 # The project is the folder above `scripts/`, wherever the agent's shell happens to be.
 ROOT = Path(__file__).resolve().parent.parent
 
-# `--no-sync`: an edit must not change the environment or uv.lock.
-RUFF = ["uv", "run", "--no-sync", "ruff"]
+# An edit must create and change nothing but the file. `--no-project` runs the Ruff in the
+# project's `.venv` and leaves uv.lock alone. With no `.venv` it makes none, where
+# `uv run --no-sync` makes an empty one. `--no-config` keeps a `.python-version` from hiding
+# that `.venv`, and `--quiet` keeps uv's own warnings out of what the agent reads.
+RUFF = ["uv", "run", "--quiet", "--no-project", "--no-config", "ruff"]
 # `--force-exclude`: a path given by name skips `extend-exclude` otherwise. F401 is reported,
 # not fixed: agents add an import in one edit and use it in the next, and deleting it in
 # between breaks the second edit.
-CHECK = ["check", "--force-exclude", "--extend-unfixable", "F401"]
-FORMAT = ["format", "--force-exclude"]
-RUFF_MISSING = re.compile(r"Failed to spawn: `?ruff\b")
+CHECK = ["check", "--no-cache", "--force-exclude", "--extend-unfixable", "F401"]
+FORMAT = ["format", "--no-cache", "--force-exclude"]
 
 
 def edited_path(payload: object) -> str | None:
@@ -48,15 +49,36 @@ def source_file(path: str) -> str | None:
     return str(full.relative_to(ROOT))
 
 
-def ruff(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*RUFF, *args], cwd=ROOT, capture_output=True, text=True, check=False
-    )
+def environment() -> dict[str, str]:
+    """Without an activated virtualenv, which `--no-project` prefers to the project's own."""
+    env = dict(os.environ)
+    env.pop("VIRTUAL_ENV", None)
+    env.pop("CONDA_PREFIX", None)
+    if own := env.get("UV_PROJECT_ENVIRONMENT"):
+        env["VIRTUAL_ENV"] = str(ROOT / own)
+    return env
 
 
-def skip(tool: str) -> int:
-    print(f"claude-post-edit: {tool} is not installed; skipped", file=sys.stderr)
-    return 0
+def run(*command: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:  # not installed, or not a program this machine can run
+        return subprocess.CompletedProcess(command, 127, "", str(error))
+
+
+def broken_tool() -> str | None:
+    """The first tool that is not installed or cannot start; its failure is not a finding."""
+    for tool, command in (("uv", ["uv"]), ("ruff", RUFF)):
+        if run(*command, "--version").returncode != 0:
+            return tool
+    return None
 
 
 def main() -> int:
@@ -72,15 +94,17 @@ def main() -> int:
     if file is None:
         return 0
 
-    if shutil.which("uv") is None:
-        return skip("uv")
-    result = ruff(*CHECK, "--fix", "--", file)
-    if RUFF_MISSING.search(result.stderr):
-        return skip("ruff")
-    formatted = ruff(*FORMAT, "--", file)
+    result = run(*RUFF, *CHECK, "--fix", "--", file)
+    if result.returncode != 0 and (tool := broken_tool()):
+        print(
+            f"claude-post-edit: {tool} is not installed or cannot start; skipped",
+            file=sys.stderr,
+        )
+        return 0
+    formatted = run(*RUFF, *FORMAT, "--", file)
     if result.returncode != 0:
         # Again, after the formatter, so the line numbers match the file on disk.
-        result = ruff(*CHECK, "--no-fix", "--", file)
+        result = run(*RUFF, *CHECK, "--no-fix", "--", file)
     if result.returncode == 0:
         result = formatted
     if result.returncode == 0:

@@ -9,10 +9,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -70,6 +73,8 @@ const hooks: Record<"typescript" | "python", Hook> = {
 	typescript: {
 		script: "scripts/claude-post-edit.ts",
 		config: {
+			// No "type", as in many apps: Node warns about that on stderr unless told not to.
+			"package.json": '{ "name": "demo", "private": true }\n',
 			"biome.json": JSON.stringify({
 				files: { includes: ["**", "!dist"] },
 				linter: { rules: { suspicious: { noExplicitAny: "error" } } },
@@ -143,6 +148,9 @@ function run(
 	});
 }
 
+const missing = (tool: string) =>
+	`claude-post-edit: ${tool} is not installed or cannot start; skipped\n`;
+
 const read = (root: string, file: string) =>
 	readFileSync(join(root, file), "utf8");
 
@@ -161,10 +169,12 @@ for (const lang of ["typescript", "python"] as const) {
 	describe(lang, () => {
 		test("a clean file exits 0 and says nothing", linter, () => {
 			const root = install(project(lang, { [hook.file]: hook.clean }));
+			const before = readdirSync(root);
 			const result = run(lang, root, hook.file);
 			assert.equal(result.status, 0, result.stderr);
 			assert.equal(result.stderr, "");
 			assert.equal(read(root, hook.file), hook.clean);
+			assert.deepEqual(readdirSync(root), before);
 		});
 
 		test("a badly formatted file is fixed and exits 0", linter, () => {
@@ -174,13 +184,21 @@ for (const lang of ["typescript", "python"] as const) {
 			assert.equal(read(root, hook.file), hook.clean);
 		});
 
-		test("a failing file exits 2 with the finding on stderr", linter, () => {
-			const root = install(project(lang, { [hook.file]: hook.failing }));
-			const result = run(lang, root, hook.file);
-			assert.equal(result.status, 2, result.stderr);
-			assert.match(result.stderr, hook.rule);
-			assert.ok(result.stderr.includes(hook.file), result.stderr);
-		});
+		test(
+			"a failing file exits 2 with only the finding on stderr",
+			linter,
+			() => {
+				const root = install(project(lang, { [hook.file]: hook.failing }));
+				const before = readdirSync(root);
+				const result = run(lang, root, hook.file);
+				assert.equal(result.status, 2, result.stderr);
+				assert.match(result.stderr, /^claude-post-edit: fix what /);
+				assert.doesNotMatch(result.stderr, /warning/i);
+				assert.deepEqual(readdirSync(root), before);
+				assert.match(result.stderr, hook.rule);
+				assert.ok(result.stderr.includes(hook.file), result.stderr);
+			},
+		);
 
 		test("a file the linter config ignores exits 0 untouched", linter, () => {
 			const file = hook.file.replace("src/", "dist/");
@@ -246,29 +264,73 @@ test("typescript: a missing biome exits 0 and is named in one line", () => {
 		file,
 	);
 	assert.equal(result.status, 0, result.stderr);
-	assert.equal(
-		result.stderr,
-		"claude-post-edit: biome is not installed; skipped\n",
-	);
+	assert.equal(result.stderr, missing("biome"));
 });
 
-for (const [missing, present] of [
+test("typescript: a biome without its platform binary counts as missing", () => {
+	const { file, failing } = hooks.typescript;
+	const root = project("typescript", { [file]: failing });
+	// The launcher package alone, as `--omit=optional` or another OS's node_modules leaves it.
+	const biome = "node_modules/@biomejs/biome";
+	cpSync(realpathSync(join(repo, biome)), join(root, biome), {
+		recursive: true,
+	});
+	const result = run("typescript", root, file);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, missing("biome"));
+});
+
+for (const [tool, present] of [
 	["uv", ["python3"]],
 	["ruff", ["python3", "uv"]],
 ] as const) {
-	test(`python: a missing ${missing} exits 0 and is named in one line`, {
+	test(`python: a missing ${tool} exits 0, is named in one line and creates nothing`, {
 		skip: needs(...present),
 	}, () => {
 		const { file, failing } = hooks.python;
 		const root = project("python", { [file]: failing });
+		const before = readdirSync(root);
 		const result = run("python", root, file, { PATH: pathWith(...present) });
 		assert.equal(result.status, 0, result.stderr);
-		assert.equal(
-			result.stderr,
-			`claude-post-edit: ${missing} is not installed; skipped\n`,
-		);
+		assert.equal(result.stderr, missing(tool));
+		assert.deepEqual(readdirSync(root), before);
+	});
+
+	test(`python: a ${tool} that cannot start counts as missing`, {
+		skip: needs(...present),
+	}, () => {
+		const { file, failing } = hooks.python;
+		const root = project("python", { [file]: failing });
+		const path = pathWith(...present);
+		writeFileSync(join(path, tool), "#!/bin/sh\necho broken >&2\nexit 1\n", {
+			mode: 0o755,
+		});
+		const result = run("python", root, file, { PATH: path });
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, missing(tool));
 	});
 }
+
+test("python: the project's own .venv is used, whatever is activated or pinned", {
+	skip: needs("python3", "uv", "ruff"),
+}, () => {
+	const { file, failing, rule } = hooks.python;
+	// `.python-version` names a Python the .venv does not have; another virtualenv is active.
+	const root = project("python", { [file]: failing, ".python-version": "3.8" });
+	const other = tempDir("hook-venv-");
+	for (const dir of [join(root, ".venv"), other]) {
+		const args = ["venv", "--quiet", "--no-project", "--no-config", "--clear"];
+		const venv = spawnSync("uv", [...args, dir], { encoding: "utf8" });
+		assert.equal(venv.status, 0, venv.stderr);
+	}
+	symlinkSync(which("ruff") ?? "", join(root, ".venv/bin/ruff"));
+	const env = { PATH: pathWith("python3", "uv"), VIRTUAL_ENV: other };
+	const result = run("python", root, file, env);
+	assert.equal(result.status, 2, result.stderr);
+	assert.match(result.stderr, /^claude-post-edit: fix what /);
+	assert.match(result.stderr, rule);
+	assert.doesNotMatch(result.stderr, /warning/i);
+});
 
 test("python: an unused import is reported, not deleted before its first use", {
 	skip: needs("python3", "uv", "ruff"),

@@ -518,8 +518,9 @@ formatter and linter only. The git hooks and CI stay the gate; this only shorten
 - It exits 0 when the file is clean or was fixed, 2 with the remaining findings on stderr
   (Claude Code passes them to the agent), and 1 when it cannot read the payload (shown to the
   person, blocks nothing).
-- When Biome is not installed (no `node_modules` yet), it exits 0 with one stderr line that
-  names `biome`.
+- When Biome is not installed (no `node_modules` yet) or cannot start (`node_modules` from
+  another OS, without this platform's binary), it exits 0 with one stderr line that names
+  `biome`.
 - Any other file type, a deleted path, a path outside the project and a file
   `biome.json` ignores exit 0 untouched.
 
@@ -542,7 +543,7 @@ To install it:
            "hooks": [
              {
                "type": "command",
-               "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/claude-post-edit.ts",
+               "command": "node --no-warnings \"$CLAUDE_PROJECT_DIR\"/scripts/claude-post-edit.ts",
                "timeout": 60
              }
            ]
@@ -559,7 +560,9 @@ To install it:
 
 The command is the same with npm, yarn and bun: it runs Biome from `node_modules` with Node
 (22.18+ or 24). Yarn Plug'n'Play has no `node_modules`, so there the hook always skips; set
-`nodeLinker: node-modules` or leave it out.
+`nodeLinker: node-modules` or leave it out. Keep `--no-warnings` in the command: in a repo whose
+`package.json` has no `"type"`, Node otherwise prints a warning that tells the agent to edit
+`package.json`. With `"type": "commonjs"`, Node cannot load this or any other template script.
 
 To remove it, delete that entry from `hooks.PostToolUse` (and the `PostToolUse` or `hooks` key
 when nothing else is left in it), delete `scripts/claude-post-edit.ts`, and take it out of

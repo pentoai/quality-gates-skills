@@ -523,16 +523,16 @@ many edits. With it, Claude Code runs `scripts/claude_post_edit.py` after each `
 formatter and linter only. The git hooks and CI stay the gate; this only shortens the loop.
 
 - It runs `ruff check --fix` and `ruff format` on an edited `.py` file through
-  `uv run --no-sync`, with the repo's `[tool.ruff]`. `--no-sync` keeps an edit from changing the
-  environment or `uv.lock`.
+  `uv run --no-project`, with the repo's `[tool.ruff]` and the Ruff in its `.venv`. An edit never
+  syncs, changes `uv.lock`, or creates a `.venv` or a Ruff cache.
 - It reports an unused import (`F401`) and does not delete it: agents add an import in one edit
   and use it in the next, and a deletion in between breaks the second edit. The commit hook
   still removes it.
 - It exits 0 when the file is clean or was fixed, 2 with the remaining findings on stderr
   (Claude Code passes them to the agent), and 1 when it cannot read the payload (shown to the
   person, blocks nothing).
-- When `uv` or `ruff` is not installed, it exits 0 with one stderr line that names the missing
-  tool.
+- When `uv` or `ruff` is not installed (no `uv sync` yet) or cannot start, it exits 0 with one
+  stderr line that names the tool.
 - Any other file type, a deleted path, a path outside the project and a file
   `extend-exclude` covers exit 0 untouched.
 
@@ -571,8 +571,8 @@ To install it:
 The script needs `python3` 3.9+ on `PATH` and only the standard library. With the project in a
 subdirectory, copy it to `backend/scripts/` and point the command at
 `\"$CLAUDE_PROJECT_DIR\"/backend/scripts/claude_post_edit.py`; it works on the project it sits
-in. Without uv, replace `uv run --no-sync` in `RUFF` in the script with the project's runner (see
-"Without uv"), and the `uv` check in `main` with that runner.
+in. Without uv, replace the `uv run` part of `RUFF` in the script with the project's runner (see
+"Without uv"), and `uv` in `broken_tool` with that runner.
 
 To remove it, delete that entry from `hooks.PostToolUse` (and the `PostToolUse` or `hooks` key
 when nothing else is left in it) and delete `scripts/claude_post_edit.py`. Leave the other

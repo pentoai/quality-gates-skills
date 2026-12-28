@@ -4,9 +4,12 @@
  * only; types, tests and metrics stay in the git hooks and CI.
  *
  * Claude Code sends the tool call as JSON on stdin. Exit codes follow its hook contract:
- * 0 is silent (clean, fixed, not our file, or Biome is not installed), 2 feeds stderr back to
- * the agent (findings that `biome check --write` could not fix), and 1 shows stderr to the
- * person without stopping the agent (the payload could not be read).
+ * 0 is silent (clean, fixed, not our file, or Biome is not installed or cannot start), 2 feeds
+ * stderr back to the agent (findings that `biome check --write` could not fix), and 1 shows
+ * stderr to the person without stopping the agent (the payload could not be read).
+ *
+ * The agent acts on what stderr says, so Node runs with `--no-warnings`, here and in the
+ * settings fragment: without it, Node tells the agent to edit a package.json with no "type".
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -46,6 +49,20 @@ function biomeLauncher(): string | undefined {
 	}
 }
 
+function runBiome(launcher: string, ...args: string[]) {
+	return spawnSync(process.execPath, ["--no-warnings", launcher, ...args], {
+		cwd: ROOT,
+		encoding: "utf8",
+	});
+}
+
+function skipBiome(): number {
+	console.error(
+		"claude-post-edit: biome is not installed or cannot start; skipped",
+	);
+	return 0;
+}
+
 function main(): number {
 	let payload: unknown;
 	try {
@@ -59,18 +76,14 @@ function main(): number {
 	if (file === undefined) return 0;
 
 	const biome = biomeLauncher();
-	if (biome === undefined) {
-		console.error("claude-post-edit: biome is not installed; skipped");
-		return 0;
-	}
+	if (biome === undefined) return skipBiome();
 	// The two flags keep a file biome.json ignores from counting as an error.
 	const flags = ["--no-errors-on-unmatched", "--files-ignore-unknown=true"];
-	const result = spawnSync(
-		process.execPath,
-		[biome, "check", "--write", ...flags, "--", file],
-		{ cwd: ROOT, encoding: "utf8" },
-	);
+	const result = runBiome(biome, "check", "--write", ...flags, "--", file);
 	if (result.status === 0) return 0;
+	// The launcher also fails when the binary for this platform is missing (node_modules from
+	// another OS, or no optional dependencies). That is not a finding.
+	if (runBiome(biome, "--version").status !== 0) return skipBiome();
 	console.error(`claude-post-edit: fix what biome check reports in ${file}:`);
 	console.error(`${result.stdout}${result.stderr}`.trim());
 	return 2;
