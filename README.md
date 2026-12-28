@@ -81,6 +81,10 @@ which shows whether the tests catch a change rather than just run the line. It r
 own `mutation.yml`, weekly and on demand, on the files changed since a base, and fails under
 a minimum score that only goes up. It is never part of the hooks or `verify.yml`.
 
+Also optional, for Claude Code: a `PostToolUse` hook that formats and lints each file right
+after the agent edits it and hands back what it could not fix, instead of waiting for the
+commit. The skill offers it and never installs it silently.
+
 ## Existing codebases
 
 Most codebases do not meet every target on day one. The skill measures each gate first, fixes
@@ -125,14 +129,14 @@ skills/quality-gates/
                             pr-size.json, husky hooks, cccc, file-length, PR size, new
                             dependency, ratchet and threshold-check scripts, verify.yml,
                             AGENTS.md block; optional Stryker config, package fragment
-                            and mutation.yml
+                            and mutation.yml; optional Claude Code hook
     python/                 pyproject.toml fragment (with import-linter contracts),
                             .pre-commit-config.yaml, .jscpd.json, file-length.toml,
                             pr-size.toml, skip, assertion, file-length, PR size, new
                             dependency, ratchet and threshold-check scripts, verify.yml,
                             AGENTS.md block;
                             optional mutmut fragment, mutation score script and
-                            mutation.yml
+                            mutation.yml; optional Claude Code hook
 .claude-plugin/             Claude Code marketplace and plugin manifests
 ```
 

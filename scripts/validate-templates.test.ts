@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
 	auditProblems,
+	claudeHookProblems,
 	diffCoverProblems,
 	mutationProblems,
 	newDepsProblems,
@@ -472,3 +473,51 @@ test("new dependencies: fails when a hook runs the check", () => {
 	assert.equal(problems.length, 1, problems.join("\n"));
 	assert.match(problems[0] ?? "", /pre-push: runs the new dependency check/);
 });
+
+test("Claude Code hook: passes on the shipped templates", () => {
+	assert.deepEqual(claudeHookProblems(templates), []);
+});
+
+for (const [lang, script] of [
+	["typescript", "scripts/claude-post-edit.ts"],
+	["python", "scripts/claude_post_edit.py"],
+] as const) {
+	const fragment = `${lang}/claude/settings-fragment.json`;
+
+	test(`Claude Code hook: fails when the ${lang} fragment is not valid JSON`, () => {
+		const problems = check(
+			{ [fragment]: (text) => text.replace("{", "") },
+			claudeHookProblems,
+		);
+		assert.equal(problems.length, 1, problems.join("\n"));
+		assert.match(
+			problems[0] ?? "",
+			/settings-fragment\.json: .*not valid JSON/,
+		);
+	});
+
+	for (const [what, from, to] of [
+		["has no PostToolUse", "PostToolUse", "PreToolUse"],
+		["matcher misses a tool", "Edit|MultiEdit|Write", "Edit|Write"],
+	] as const) {
+		test(`Claude Code hook: fails when the ${lang} fragment ${what}`, () => {
+			const problems = check(
+				{ [fragment]: (text) => text.replace(from, to) },
+				claudeHookProblems,
+			);
+			assert.deepEqual(problems, [
+				`<t>/${fragment}: no PostToolUse command hook with the matcher Edit|MultiEdit|Write`,
+			]);
+		});
+	}
+
+	test(`Claude Code hook: fails when the ${lang} fragment runs another script`, () => {
+		const problems = check(
+			{ [fragment]: (text) => text.replace(script, "scripts/other") },
+			claudeHookProblems,
+		);
+		assert.deepEqual(problems, [
+			`<t>/${fragment}: the PostToolUse hook does not run ${script}`,
+		]);
+	});
+}

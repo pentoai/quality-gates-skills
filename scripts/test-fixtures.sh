@@ -30,6 +30,7 @@ apply_typescript() { # <dir>
 	cd "$1"
 	cp "$TPL"/typescript/{.dependency-cruiser.cjs,biome.json,fta.json,file-length.json,pr-size.json,.jscpd.json,cccc.toml,knip.json,vitest.config.ts} .
 	cp -r "$TPL/typescript/scripts" scripts
+	rm scripts/claude-post-edit.ts # optional; assert_claude_hook opts in
 	mkdir -p .husky .github/workflows
 	cp "$TPL"/typescript/husky/* .husky/
 	cp "$TPL/typescript/github/workflows/verify.yml" .github/workflows/
@@ -62,6 +63,7 @@ apply_python() { # <repo> <project dir> <package>
 	cp "$TPL/python/.jscpd.json" "$repo/"
 	cp "$TPL/python/file-length.toml" "$TPL/python/pr-size.toml" .
 	cp -r "$TPL/python/scripts" scripts
+	rm scripts/claude_post_edit.py # optional; assert_claude_hook opts in
 	cat "$TPL/python/quality-gates.md" >> "$repo/AGENTS.md"
 	uv run ruff check --fix
 	uv run ruff format
@@ -675,6 +677,55 @@ assert_pr_size() { # <repo> <dir> <verify.yml> <source file> <lockfile>
 	git branch -q -D pr-size
 }
 
+# references/<lang>.md "Claude Code hook (optional)": merge the settings fragment into a
+# .claude/settings.json that already has a PostToolUse entry, then run the merged command as
+# Claude Code does. A messy file is fixed (exit 0) and a finding exits 2 with its rule on
+# stderr. The opted-in tree must still commit through every hook.
+assert_claude_hook() { # <repo> <project dir> <lang> <script> <file> <messy text> <failing text> <rule>
+	local repo="$1" dir="$2" lang="$3" script="$4" file="$5" messy="$6" failing="$7" rule="$8" status
+	cd "$repo"
+	cp "$TPL/$lang/scripts/$script" "$dir/scripts/"
+	mkdir -p .claude
+	[ -f .claude/settings.json ] || echo '{"hooks":{"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"true"}]}]}}' > .claude/settings.json
+	node -e '
+		const fs = require("node:fs");
+		const [fragment, dir] = process.argv.slice(1);
+		const settings = JSON.parse(fs.readFileSync(".claude/settings.json", "utf8"));
+		const entries = JSON.parse(fs.readFileSync(fragment, "utf8")).hooks.PostToolUse;
+		const hook = entries[0].hooks[0];
+		if (dir !== ".") hook.command = hook.command.replace("/scripts/", `/${dir}/scripts/`);
+		settings.hooks.PostToolUse.push(...entries);
+		fs.writeFileSync(".claude/settings.json", JSON.stringify(settings, null, "\t") + "\n");
+		fs.writeFileSync(process.argv[3], hook.command);
+	' "$TPL/$lang/claude/settings-fragment.json" "$dir" "$WORK/claude-hook.sh"
+	run_claude_hook() { # <text>: write the file, then send the payload of that Write
+		printf '%s\n' "$1" > "$repo/$file"
+		printf '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$repo/$file" \
+			| (cd "$WORK" && CLAUDE_PROJECT_DIR="$repo" sh "$WORK/claude-hook.sh") > "$WORK/claude-hook.log" 2>&1
+	}
+	run_claude_hook "$messy" || { cat "$WORK/claude-hook.log"; fail "the $lang Claude Code hook did not fix $file"; }
+	[ "$(cat "$file")" != "$messy" ] || fail "the $lang Claude Code hook left $file unformatted"
+	status=0; run_claude_hook "$failing" || status=$?
+	[ "$status" -eq 2 ] && grep -q "$rule" "$WORK/claude-hook.log" \
+		|| { cat "$WORK/claude-hook.log"; fail "the $lang Claude Code hook exited $status without $rule, expected 2"; }
+	echo "reported as expected: $file ($rule, exit 2)"
+	rm "$file"
+	if [ "$lang" = typescript ]; then
+		# Read the report, not the exit code: earlier steps leave unused files of their own.
+		pnpm lint:unused > "$WORK/knip.log" 2>&1 || true
+		grep -q "scripts/$script" "$WORK/knip.log" || fail "knip accepts the hook script without the ignore entry; drop that step from the reference"
+		sed -i 's|"{.agents,.claude}/\*\*"|&, "scripts/claude-post-edit.ts"|' knip.json
+		pnpm lint:unused > "$WORK/knip.log" 2>&1 || true
+		! grep "scripts/$script" "$WORK/knip.log" || fail "knip refused the opted-in hook script"
+		echo "accepted as expected: scripts/$script in knip.json ignore"
+	fi
+	git add -A
+	git commit -q -m "Opt in to the $lang Claude Code hook" || fail "the opted-in $lang hook does not pass the gates"
+}
+TS_MESSY='export const total   =  1'
+PY_MESSY='total   =  1'
+PY_UNDEFINED='total = missing_name'
+
 test_typescript() {
 	local repo; repo="$(new_repo typescript)"
 	VIOLATIONS_DIR="$WORK/violations"
@@ -714,6 +765,8 @@ test_typescript() {
 	step "typescript: diff coverage refuses under-covered changed lines and a missing report, skips uncovered files"
 	assert_diff_coverage "$repo" . .github/workflows/verify.yml coverage/lcov.info \
 		src/lib/sign.ts "$DC_TS_SRC" src/lib/sign.test.ts "$DC_TS_TEST" src/index.ts // pnpm test
+	step "typescript: the optional Claude Code hook fixes a messy file, reports a finding, and passes the gates"
+	assert_claude_hook "$repo" . typescript claude-post-edit.ts src/lib/edited.ts "$TS_MESSY" "$SLOP_ANY" noExplicitAny
 	step "typescript: pull request size refuses a 600-line branch, passes a small one, skips the lockfile"
 	assert_pr_size "$repo" . "$repo/.github/workflows/verify.yml" docs/big.md pnpm-lock.yaml
 }
@@ -768,6 +821,8 @@ test_python() {
 	assert_diff_coverage "$repo" . "$TPL/python/github/workflows/verify.yml" coverage.xml \
 		src/demo_app/sign.py "$DC_PY_SRC" tests/test_sign.py "$DC_PY_TEST" tests/test_core.py "#" \
 		uv run pytest -q
+	step "python: the optional Claude Code hook fixes a messy file, reports a finding, and passes the gates"
+	assert_claude_hook "$repo" . python claude_post_edit.py src/demo_app/edited.py "$PY_MESSY" "$PY_UNDEFINED" F821
 	step "python: pull request size refuses a 600-line branch, passes a small one, skips the lockfile"
 	assert_pr_size "$repo" . "$TPL/python/github/workflows/verify.yml" docs/big.md uv.lock
 }
@@ -795,6 +850,9 @@ test_mixed() {
 	assert_diff_coverage "$repo" backend "$TPL/python/github/workflows/verify.yml" coverage.xml \
 		src/demo_api/sign.py "$DC_PY_SRC" tests/test_sign.py "${DC_PY_TEST//demo_app/demo_api}" \
 		tests/test_core.py "#" uv run pytest -q
+	step "mixed: both optional Claude Code hooks share one settings.json"
+	assert_claude_hook "$repo" . typescript claude-post-edit.ts src/lib/edited.ts "$TS_MESSY" "$SLOP_ANY" noExplicitAny
+	assert_claude_hook "$repo" backend python claude_post_edit.py backend/src/demo_api/edited.py "$PY_MESSY" "$PY_UNDEFINED" F821
 }
 
 TARGETS=("$@")

@@ -23,8 +23,11 @@
  *
  * And that mutation testing stays opt-in: each mutation.yml runs only on a schedule or by
  * hand, and no verify.yml, git hook or package.json fragment runs Stryker or mutmut.
+ *
+ * And that each optional Claude Code settings fragment is valid JSON whose `PostToolUse`
+ * matcher covers the edit tools and runs that template's hook script.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
@@ -378,6 +381,51 @@ export function mutationProblems(templates: string): string[] {
 	return problems;
 }
 
+/** Each optional Claude Code settings fragment and the hook script it must run. */
+const claudeHooks: Record<string, string> = {
+	typescript: "scripts/claude-post-edit.ts",
+	python: "scripts/claude_post_edit.py",
+};
+const CLAUDE_MATCHER = "Edit|MultiEdit|Write";
+
+/** The commands a settings file runs after Claude Code's edit tools. */
+function postEditCommands(settings: unknown): string[] {
+	const hooks = isRecord(settings) ? settings.hooks : undefined;
+	const groups = isRecord(hooks) ? hooks.PostToolUse : undefined;
+	return (Array.isArray(groups) ? groups : [])
+		.filter((group) => isRecord(group) && group.matcher === CLAUDE_MATCHER)
+		.flatMap((group) => (Array.isArray(group.hooks) ? group.hooks : []))
+		.filter((hook) => isRecord(hook) && hook.type === "command")
+		.map((hook) => String(hook.command));
+}
+
+/** Problems with the Claude Code settings fragments, under the templates folder. */
+export function claudeHookProblems(templates: string): string[] {
+	const problems: string[] = [];
+	for (const [lang, script] of Object.entries(claudeHooks)) {
+		const path = join(templates, lang, "claude/settings-fragment.json");
+		let settings: unknown;
+		try {
+			settings = JSON.parse(readFileSync(path, "utf8"));
+		} catch (error) {
+			problems.push(
+				`${path}: missing or not valid JSON (${error instanceof Error ? error.message : error})`,
+			);
+			continue;
+		}
+		const commands = postEditCommands(settings);
+		if (commands.length === 0)
+			problems.push(
+				`${path}: no PostToolUse command hook with the matcher ${CLAUDE_MATCHER}`,
+			);
+		else if (!commands.some((command) => command.endsWith(`/${script}`)))
+			problems.push(`${path}: the PostToolUse hook does not run ${script}`);
+		if (!existsSync(join(templates, lang, script)))
+			problems.push(`${path}: ${script} is not in the ${lang} template`);
+	}
+	return problems;
+}
+
 function main(): number {
 	let checked = 0;
 	let failed = 0;
@@ -420,13 +468,17 @@ function main(): number {
 	const mutation = mutationProblems(roots[0] ?? "");
 	for (const problem of mutation) console.error(problem);
 	console.log(`Mutation testing placement: ${mutation.length} problem(s).`);
+	const claude = claudeHookProblems(roots[0] ?? "");
+	for (const problem of claude) console.error(problem);
+	console.log(`Claude Code hook fragments: ${claude.length} problem(s).`);
 	const total =
 		problems.length +
 		thresholds.length +
 		coverage.length +
 		size.length +
 		deps.length +
-		mutation.length;
+		mutation.length +
+		claude.length;
 	return total > 0 ? 1 : 0;
 }
 

@@ -3,6 +3,23 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.18.0] - 2026-12-28
+
+- Optional Claude Code hook for both templates, off by default. After each `Edit`, `MultiEdit`
+  or `Write` it formats and lints the edited file and feeds what it cannot fix back to the
+  agent (exit 2), so a finding shows up on the edit and not at commit time. TypeScript:
+  `scripts/claude-post-edit.ts` runs `biome check --write`; Python:
+  `scripts/claude_post_edit.py` runs `ruff check --fix` and `ruff format`, and reports an unused
+  import instead of deleting it. Other files, deleted paths and a `biome`, `uv` or
+  `ruff` that is missing or cannot start exit 0. Each template has a
+  `claude/settings-fragment.json` to merge.
+- SKILL.md step 3 tells the agent to offer the hook and never install it silently. Both
+  references cover the install, the merge into a `.claude/settings.json` that already has
+  `PostToolUse`, and the removal.
+- `node scripts/validate-templates.ts` fails when a fragment is not valid JSON or lacks the
+  `PostToolUse` matcher, `pnpm test` runs both hooks on sample payloads, and
+  `scripts/test-fixtures.sh` opts in on each fixture.
+
 ## [0.17.0] - 2026-12-28
 
 - Both templates refuse a test that asserts nothing: it raises coverage and checks no behaviour.
