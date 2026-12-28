@@ -12,6 +12,7 @@ runs the same hooks over the whole tree on every pull request and every push to 
 | Slop patterns | `uv run ruff check` (`E722`, `BLE001`, `ERA001`, `S101`) | a bare or blind `except`, commented-out code, or an `assert` outside `tests/` |
 | Suppressions | `uv run ruff check` (`PGH003`, `PGH004`, `RUF100`) | a bare `# noqa` or `# type: ignore`, or a `# noqa` that suppresses nothing (`--fix` removes it) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` (the `test-skips` hook) | a `pytest.mark.skip`, `skipif` or `xfail`, or a `pytest.skip()` call, has no `reason=` |
+| Tests without assertions | `uv run python scripts/check_test_assertions.py` (the `test-assertions` hook) | a test has no `assert`, `pytest.raises` (or `warns`, `fail`), mock or `unittest` assertion, or call to an `assert_...` helper; it prints `path:line` |
 | TODO comments | `uv run python scripts/check_todos.py` (the `todo-check` hook) | a `TODO`, `FIXME`, `XXX` or `HACK` comment, test files included, has no `#123` or `http(s)://` link on the same line; it prints `path:line` |
 | Types | `uv run mypy` (strict) | any mypy error |
 | Tests and coverage | `uv run pytest` (pytest-cov) | a test fails, or coverage drops below `fail_under` in `pyproject.toml` |
@@ -48,6 +49,11 @@ Skipped test: make the test pass or delete it, never skip it to land a change; a
 silently stops testing. A skip stays only for what is not the test's fault (a platform, an
 optional dependency, a tracked bug), with `reason=` saying which. The TypeScript template
 refuses every skip because `it.skip` cannot carry a reason; pytest prints this one.
+
+Test without an assertion: assert what the code returns or changes, or delete the test. A test
+that only runs the code raises coverage and proves nothing. For code that must raise, use
+`pytest.raises`; name a helper that asserts `assert_...`, so the hook sees it. Never pass with
+`assert True`, an assertion that cannot fail, or by removing the `test-assertions` hook.
 
 Suppression: fix the finding, never silence it. A bare `# noqa` or `# type: ignore` is
 refused because it hides every rule on the line, including the next one; an unused `# noqa`

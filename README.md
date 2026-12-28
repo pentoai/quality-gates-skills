@@ -54,6 +54,7 @@ instead of loosening it.
 | Diff coverage | [diff-cover](https://github.com/Bachmann1234/diff_cover) on `coverage/lcov.info`, on PRs in CI only | diff-cover on `coverage.xml`, the same | 80% of the changed lines; files excluded from coverage are skipped |
 | Focused tests | Biome (`noFocusedTests`: `.only`) | | 0 findings |
 | Skipped tests | Biome (`noSkippedTests`: every `.skip`, `xit`) | `check_test_skips.py` (skip, skipif, xfail need `reason=`) | 0 findings |
+| Tests without assertions | Vitest (`expect.requireAssertions`) | `check_test_assertions.py` (needs `assert`, `pytest.raises` or an `assert_...` call) | 0 tests that assert nothing |
 | Suppressions | Biome (`noTsIgnore`: `@ts-ignore` refused), `ts-directives.ts` (`@ts-nocheck` refused; `@ts-expect-error` needs a description) | Ruff (`PGH004`, `PGH003`: bare `noqa` and `type: ignore` refused, coded forms accepted; `RUF100`: unused `noqa` refused) | 0 findings |
 | TODO comments | `todo-check.ts` (in `metrics:check`) | `check_todos.py` (the `todo-check` hook) | 0 `TODO`, `FIXME`, `XXX` or `HACK` comments without `#123` or an `http(s)://` link on the same line; test files are checked |
 | File maintainability | [FTA](https://ftaproject.dev) | | score 60 |
@@ -127,9 +128,9 @@ skills/quality-gates/
                             and mutation.yml
     python/                 pyproject.toml fragment (with import-linter contracts),
                             .pre-commit-config.yaml, .jscpd.json, file-length.toml,
-                            pr-size.toml, skip, file-length, PR size, new dependency,
-                            ratchet and threshold-check scripts, verify.yml, AGENTS.md
-                            block;
+                            pr-size.toml, skip, assertion, file-length, PR size, new
+                            dependency, ratchet and threshold-check scripts, verify.yml,
+                            AGENTS.md block;
                             optional mutmut fragment, mutation score script and
                             mutation.yml
 .claude-plugin/             Claude Code marketplace and plugin manifests

@@ -3,6 +3,19 @@
 Each release of the plugin gets a heading `## [x.y.z] - YYYY-MM-DD`, newest first. The version
 is the one in `.claude-plugin/plugin.json`; `pnpm check` fails when it has no heading here.
 
+## [0.17.0] - 2026-12-28
+
+- Both templates refuse a test that asserts nothing: it raises coverage and checks no behaviour.
+  TypeScript: `vitest.config.ts` sets Vitest's `expect.requireAssertions`, so a test that
+  finishes without running an `expect` matcher fails `pnpm test`. Python: a new
+  `test-assertions` pre-commit hook runs `scripts/check_test_assertions.py` (standard library
+  only), which refuses a test with no `assert`, `pytest.raises` or equivalent, mock or
+  `unittest` assertion, or call to an `assert_...` helper; Ruff has no rule for it.
+- README, SKILL.md, both references, both `quality-gates.md` blocks and `calibration.md` (a
+  measure row, how to adopt it, and a "Fixing a failing gate" row that asks for a real assertion)
+  document the gate. The fixture suite commits a test with and without an assertion in each
+  language, and `pnpm consistency` checks that the docs and both templates agree.
+
 ## [0.16.0] - 2026-12-14
 
 - Both `verify.yml` templates have a `New dependencies` step, on pull requests only and before

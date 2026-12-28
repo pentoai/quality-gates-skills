@@ -33,6 +33,7 @@ TypeScript:
 | Diff coverage | `pnpm test`, then `uvx --from diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch=origin/main --fail-under=80` on a branch | the "Coverage" % and each file's missing lines |
 | knip | `pnpm lint:unused` | each finding |
 | Focused and skipped tests | `pnpm exec biome lint --only=suspicious/noFocusedTests --only=suspicious/noSkippedTests --max-diagnostics=none` | each finding |
+| Tests without assertions | `pnpm exec vitest run` with `requireAssertions` on | each test failing with `expected any number of assertion, but got none` |
 | Suppressions | `pnpm exec biome lint --only=suspicious/noTsIgnore --max-diagnostics=none` and `node scripts/ts-directives.ts` | each finding and each `path:line` |
 | TODO comments | `node scripts/todo-check.ts` | each `path:line` it lists |
 | dependency-cruiser | `pnpm metrics:deps` | the violation count in the summary and each rule name |
@@ -51,6 +52,7 @@ Python:
 | Diff coverage | `uv run pytest`, then `uvx --from diff-cover==12.0.0 diff-cover coverage.xml --compare-branch=origin/main --fail-under=80` on a branch | the "Coverage" % and each file's missing lines |
 | File length | `uv run python scripts/check_file_length.py --json` | the first entry's `lines` (files are sorted longest first) |
 | Skipped tests | `uv run python scripts/check_test_skips.py` | each `file:line` it lists |
+| Tests without assertions | `uv run python scripts/check_test_assertions.py` | each `file:line` it lists |
 | Suppressions | `uv run ruff check --select PGH003,PGH004,RUF100 --no-fix --exit-zero --output-format concise` | each `file:line` and its code |
 | TODO comments | `uv run python scripts/check_todos.py` | each `path:line` it lists |
 | vulture | `uv run vulture` | each finding |
@@ -144,6 +146,12 @@ Python:
   suppressed in place with the reason (`// biome-ignore lint/suspicious/noSkippedTests: flaky
   on CI, fix tracked in #123`), counted in the quality-gates section of the agent
   instructions, and removed when it is fixed; never add one to land a change.
+- **Tests without assertions:** the default is 0, and there is no threshold. For each one the
+  measure lists, add an assertion on what the test's name promises; when it promises nothing the
+  code can be checked for, delete it. The coverage floor may drop with it: that coverage was not
+  real, so set the floor to the new measured value with the target recorded. When the list is too
+  long to fix now, ask the user before leaving the gate out, and record it in the quality-gates
+  section of the agent instructions.
 - **tsc strict flags:** add `strict` first. Add `noUncheckedIndexedAccess` only if its error
   count is small enough to fix now or the user agrees to fix them; it is the most valuable and
   the noisiest. The rest (`noFallthroughCasesInSwitch`, `noImplicitOverride`,
@@ -258,6 +266,7 @@ with the reason (§3 and §4 above).
 | Diff coverage | The `Diff coverage` step prints `Failure. Coverage is below 80%.` and `src/lib/billing.ts (25.0%): Missing lines 5-7` for each file, or `coverage/lcov.info is missing` / `coverage.xml is missing` | Add tests that run the listed lines; delete changed code no test needs. A missing report means the `lcov` reporter or `--cov-report=xml` was dropped: put it back | Lowering `--fail-under=80`, moving the file out of `coverage.include` / `source` or into `exclude` / `omit`, `continue-on-error`, dropping the step, or tests that run the lines without asserting anything |
 | Focused tests | Biome `lint/suspicious/noFocusedTests`: `Don't focus the test.` on an `it.only`, `describe.only` or `test.only`, so the rest of the suite stopped running | Remove `.only` and run the whole suite; fix what the other tests now report | A `biome-ignore` comment, turning the rule off, or moving the other tests out of the suite |
 | Skipped tests | Biome `lint/suspicious/noSkippedTests`: `Don't disable tests.` on an `it.skip`, `describe.skip` or `xit`; or `check_test_skips.py`: `tests/test_x.py:6: pytest.mark.skip has no reason=` (also `skipif`, `xfail`, `pytest.skip()`) | Make the test pass or delete it, never skip it. In Python only, a skip about the environment (a platform, an optional dependency) or a tracked bug stays, with `reason=` saying so | Skipping a failing test to land a change, a vague `reason="flaky"`, commenting the test out, a new `biome-ignore` comment, or removing the rule or the `test-skips` hook |
+| Tests without assertions | Vitest: `Error: expected any number of assertion, but got none` under the test's name; or `check_test_assertions.py`: `tests/test_x.py:4: test_greet_runs has no assertion` | Add a real assertion on what the code returns, raises or changes (`expect(greet("Ada")).toBe("Hello, Ada!")`, `assert greet("Ada") == "Hello, Ada!"`, `pytest.raises`), or delete the test. A Python helper that asserts is named `assert_...` | Suppressing it: `expect(true).toBe(true)`, `assert True` or a matcher that cannot fail (`toBeDefined()` on a constant), setting `requireAssertions` to `false`, removing the `test-assertions` hook, or renaming the test so it is not collected |
 | Suppressions | Ruff `PGH004` `Use specific rule codes when using noqa`, `PGH003` `Use specific rule codes when ignoring type issues` or `RUF100` `Unused noqa directive`; Biome `lint/suspicious/noTsIgnore`; or `ts-directives: src/a.ts:4: @ts-expect-error has no description` (also `@ts-nocheck`) | Fix the finding the suppression hid. One that must stay names its rule and says why: `# noqa: E722  <why>`, `# type: ignore[attr-defined]  # <why>`, `// @ts-expect-error <why>`; delete an unused `noqa`. An adopting repo fixes or codes each existing bare suppression (list them with §2) before it commits the rules | Excluding files (`per-file-ignores`, `extend-exclude`, Biome `includes`) or removing `PGH003`, `PGH004`, `RUF100`, `noTsIgnore` or `metrics:ts-directives`; a description that says nothing (`// @ts-expect-error fix`) |
 | TODO comments | `todo-check: 1 comment(s) without an issue reference:` then `src/billing.ts:12: // TODO: handle errors` for each `TODO`, `FIXME`, `XXX` or `HACK` comment with no `#123` or `http(s)://` link on its line (test files included) | Do the work and delete the comment, or open an issue and put its reference on the same line: `TODO(#123): retry on timeout`. An adopting repo links each existing TODO to an issue or removes it before it commits the gate: there is no baseline file and no excluded path | A fake reference (`#0`, `#1`, a link to nothing), rewording the tag (`ToDo`, `T0D0`, `NOTE`) to slip past, moving the reference to another line, adding a baseline or an exclude list, or removing `metrics:todo-check` or the `todo-check` hook |
 | File maintainability | A file's FTA score is above `score_cap` | Split the file by responsibility | Raising `score_cap` or adding the file to `exclude_filenames` |

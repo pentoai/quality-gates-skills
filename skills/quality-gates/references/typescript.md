@@ -318,6 +318,29 @@ runtime condition (`process.platform === "win32"`); Biome does not flag those, a
 Biome's fix for both rules is unsafe, so `pnpm lint:fix` and lint-staged leave them for a
 person to resolve. On an existing codebase, follow `references/calibration.md` §3.
 
+## Tests without assertions
+
+Agents write tests that run the code and assert nothing: coverage goes up and no behaviour is
+checked. `vitest.config.ts` sets `test.expect.requireAssertions`, a Vitest option, so a test
+that finishes without running an `expect` matcher fails with
+`expected any number of assertion, but got none`. It is part of `pnpm test`, and so of
+`verify`, the pre-commit hook and CI. The fix is a real assertion on what the code returns,
+throws or changes, or deleting the test.
+
+The check is on the run, not the text: an `expect` inside a helper counts, and one in a branch
+that did not run does not. Biome's `useExpect` is not used, because it reads only the test's
+own body and refuses a test that asserts through a helper. What to know:
+
+- Only Vitest's `expect` counts. Replace `node:assert` and chai's `assert` with it.
+- `expectTypeOf` and `assertType` check nothing at run time. Move a test that holds only those
+  to a `*.test-d.ts` file and run it with `vitest --typecheck`.
+- `expect(value)` with no matcher passes, and so does a matcher that cannot fail. Mutation
+  testing (below) finds those.
+- With `test.projects`, set the option in each project, or give the project `extends: true`.
+- With Jest, call `expect.hasAssertions()` in a `beforeEach` in a `setupFilesAfterEnv` file.
+
+On an existing codebase, follow `references/calibration.md` §3.
+
 ## Suppressions
 
 An agent that cannot fix a type error is tempted to silence it. `biome.json` makes
@@ -451,7 +474,8 @@ To keep them instead: skip `biome.json`, point `lint`/`lint:fix` at the existing
 Ask before replacing it. Vitest runs most Jest suites after swapping `jest.fn` for `vi.fn`
 and the `jest` globals for imports from `vitest`. To keep Jest, point `test` at
 `jest --coverage` and move the coverage floors to `coverageThreshold` in the Jest config. Add
-`"lcov"` to `coverageReporters` so `coverage/lcov.info` exists for the `Diff coverage` step.
+`"lcov"` to `coverageReporters` so `coverage/lcov.info` exists for the `Diff coverage` step. For
+tests that assert nothing, see "Tests without assertions" above.
 
 ## Monorepo
 
