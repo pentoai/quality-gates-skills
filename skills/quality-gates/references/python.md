@@ -35,6 +35,8 @@ system Node when there is one and downloads one otherwise).
 | `mutmut-fragment.toml` | merge into `pyproject.toml` (optional, see "Mutation testing (optional)") | `source_paths` and the test path for the layout; `min-score` to the measured score |
 | `scripts/check_mutation_score.py` | `scripts/check_mutation_score.py` (optional) | nothing |
 | `github/workflows/mutation.yml` | `.github/workflows/mutation.yml` (optional) | the cron day |
+| `scripts/claude_post_edit.py` | `scripts/claude_post_edit.py` (optional, only when the user agrees, see "Claude Code hook (optional)") | nothing |
+| `claude/settings-fragment.json` | merge into `.claude/settings.json` (optional, with the script) | the script's path when the project is in a subdirectory |
 
 Then:
 
@@ -484,6 +486,70 @@ add `stages: [pre-push]` to those hooks and `default_install_hook_types: [pre-co
 pre-push]` at the top of the config, then run `uv run pre-commit install` again. In CI and
 in the one command, add `--hook-stage pre-push`: hooks without `stages` run in every stage, so
 `uv run pre-commit run --all-files --hook-stage pre-push` runs all of them.
+
+## Claude Code hook (optional)
+
+Not a default gate. Offer it when the user works with Claude Code, and install it only after a
+yes; never silently. Without it, the agent learns about a lint failure at commit time, after
+many edits. With it, Claude Code runs `scripts/claude_post_edit.py` after each `Edit`,
+`MultiEdit` or `Write`, and the agent sees the finding on the edit that caused it. It covers the
+formatter and linter only. The git hooks and CI stay the gate; this only shortens the loop.
+
+- It runs `ruff check --fix` and `ruff format` on an edited `.py` file through
+  `uv run --no-sync`, with the repo's `[tool.ruff]`. `--no-sync` keeps an edit from changing the
+  environment or `uv.lock`.
+- It reports an unused import (`F401`) and does not delete it: agents add an import in one edit
+  and use it in the next, and a deletion in between breaks the second edit. The commit hook
+  still removes it.
+- It exits 0 when the file is clean or was fixed, 2 with the remaining findings on stderr
+  (Claude Code passes them to the agent), and 1 when it cannot read the payload (shown to the
+  person, blocks nothing).
+- When `uv` or `ruff` is not installed, it exits 0 with one stderr line that names the missing
+  tool.
+- Any other file type, a deleted path, a path outside the project and a file
+  `extend-exclude` covers exit 0 untouched.
+
+To install it:
+
+1. Copy `scripts/claude_post_edit.py` to `scripts/`.
+2. Merge `claude/settings-fragment.json` into `.claude/settings.json` at the repo root (the
+   whole team gets the hook), or into `.claude/settings.local.json` (only this person does).
+   With no such file, copy the fragment as is. When the file already has `hooks.PostToolUse`,
+   append the fragment's entry to that array. Keep every entry that is there, even one with the
+   same matcher: Claude Code runs all that match.
+
+   ```json
+   {
+     "hooks": {
+       "PostToolUse": [
+         { "matcher": "Bash", "hooks": [{ "type": "command", "command": "./log-command.sh" }] },
+         {
+           "matcher": "Edit|MultiEdit|Write",
+           "hooks": [
+             {
+               "type": "command",
+               "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/claude_post_edit.py",
+               "timeout": 60
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+3. Check it: `/hooks` in Claude Code lists the entry, and an edit that uses an undefined name
+   comes back to the agent with `F821`.
+
+The script needs `python3` 3.9+ on `PATH` and only the standard library. With the project in a
+subdirectory, copy it to `backend/scripts/` and point the command at
+`\"$CLAUDE_PROJECT_DIR\"/backend/scripts/claude_post_edit.py`; it works on the project it sits
+in. Without uv, replace `uv run --no-sync` in `RUFF` in the script with the project's runner (see
+"Without uv"), and the `uv` check in `main` with that runner.
+
+To remove it, delete that entry from `hooks.PostToolUse` (and the `PostToolUse` or `hooks` key
+when nothing else is left in it) and delete `scripts/claude_post_edit.py`. Leave the other
+entries alone.
 
 ## Mutation testing (optional)
 

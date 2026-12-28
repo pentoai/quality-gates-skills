@@ -47,6 +47,8 @@ the cccc scripts run as `node scripts/*.ts`, which needs Node's built-in type st
 | `stryker.config.json` | `stryker.config.json` (optional, see "Mutation testing (optional)") | `mutate` to the logic layers `coverage.include` gates; `thresholds.break` to the measured score |
 | `mutation-package-fragment.json` | merge into `package.json` (optional) | nothing; never add `mutation` to `verify` |
 | `github/workflows/mutation.yml` | `.github/workflows/mutation.yml` (optional) | `SOURCE_DIR` and the test filters to match `mutate`; the cron day |
+| `scripts/claude-post-edit.ts` | `scripts/` (optional, only when the user agrees, see "Claude Code hook (optional)") | nothing; add it to `ignore` in `knip.json` |
+| `claude/settings-fragment.json` | merge into `.claude/settings.json` (optional, with the script) | nothing |
 
 Then:
 
@@ -477,6 +479,67 @@ For a web app with critical flows, add Playwright: `pnpm create playwright` (cho
 `e2e/` as the folder). Add `"test:e2e": "playwright test"`, exclude `e2e/**` from Vitest, and
 add a separate CI job that runs `pnpm exec playwright install --with-deps chromium` and
 `pnpm test:e2e`. Keep it out of the commit hook.
+
+## Claude Code hook (optional)
+
+Not a default gate. Offer it when the user works with Claude Code, and install it only after a
+yes; never silently. Without it, the agent learns about a lint failure at commit time, after
+many edits. With it, Claude Code runs `scripts/claude-post-edit.ts` after each `Edit`,
+`MultiEdit` or `Write`, and the agent sees the finding on the edit that caused it. It covers the
+formatter and linter only. The git hooks and CI stay the gate; this only shortens the loop.
+
+- It runs `biome check --write` on an edited `.ts`, `.tsx`, `.js`, `.jsx`, `.json` or `.css` file,
+  with the repo's `biome.json`. Biome reports an unused import and does not delete it, so an
+  import added one edit before its first use survives.
+- It exits 0 when the file is clean or was fixed, 2 with the remaining findings on stderr
+  (Claude Code passes them to the agent), and 1 when it cannot read the payload (shown to the
+  person, blocks nothing).
+- When Biome is not installed (no `node_modules` yet), it exits 0 with one stderr line that
+  names `biome`.
+- Any other file type, a deleted path, a path outside the project and a file
+  `biome.json` ignores exit 0 untouched.
+
+To install it:
+
+1. Copy `scripts/claude-post-edit.ts` to `scripts/`.
+2. Merge `claude/settings-fragment.json` into `.claude/settings.json` at the repo root (the
+   whole team gets the hook), or into `.claude/settings.local.json` (only this person does).
+   With no such file, copy the fragment as is. When the file already has `hooks.PostToolUse`,
+   append the fragment's entry to that array. Keep every entry that is there, even one with the
+   same matcher: Claude Code runs all that match.
+
+   ```json
+   {
+     "hooks": {
+       "PostToolUse": [
+         { "matcher": "Bash", "hooks": [{ "type": "command", "command": "./log-command.sh" }] },
+         {
+           "matcher": "Edit|MultiEdit|Write",
+           "hooks": [
+             {
+               "type": "command",
+               "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/claude-post-edit.ts",
+               "timeout": 60
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+3. Add `"scripts/claude-post-edit.ts"` to `ignore` in `knip.json`: only `.claude/settings.json`
+   names the script, and knip does not read that file, so it reports the script as unused.
+4. Check it: `/hooks` in Claude Code lists the entry, and an edit that adds an `any` comes back
+   to the agent with `noExplicitAny`.
+
+The command is the same with npm, yarn and bun: it runs Biome from `node_modules` with Node
+(22.18+ or 24). Yarn Plug'n'Play has no `node_modules`, so there the hook always skips; set
+`nodeLinker: node-modules` or leave it out.
+
+To remove it, delete that entry from `hooks.PostToolUse` (and the `PostToolUse` or `hooks` key
+when nothing else is left in it), delete `scripts/claude-post-edit.ts`, and take it out of
+`ignore` in `knip.json`. Leave the other entries alone.
 
 ## Mutation testing (optional)
 

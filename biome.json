@@ -11,6 +11,7 @@
 			"scripts/*.ts",
 			"skills/quality-gates/templates/typescript/scripts/*.ts",
 			"skills/quality-gates/templates/typescript/*.json",
+			"skills/quality-gates/templates/*/claude/*.json",
 			"!!skills/quality-gates/templates/typescript/biome.json",
 			"skills/quality-gates/templates/typescript/.jscpd.json",
 			"skills/quality-gates/templates/python/.jscpd.json",

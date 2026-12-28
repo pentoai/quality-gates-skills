@@ -110,6 +110,14 @@ existing files (`package.json`, `pyproject.toml`, `.gitignore`, `vitest.config.t
 overwriting them. Append the language's `quality-gates.md` to `AGENTS.md` or `CLAUDE.md`
 (create `AGENTS.md` if neither exists).
 
+**Claude Code hook (optional).** Each template ships a `PostToolUse` hook that formats and
+lints the file the agent just edited and feeds what it cannot fix back to the agent, so a
+finding shows up on the edit and not at commit time. It covers the formatter and linter only.
+When the user works with Claude Code, offer it in one sentence and wait for a yes; never
+install it silently, and leave its script and settings fragment out when they decline or do
+not answer. "Claude Code hook (optional)" in the language's reference says how to install it,
+merge it into a `.claude/settings.json` that already has `PostToolUse`, and remove it.
+
 ### 4. Calibrate
 
 Run the one command for the language. On a new or small repo it should pass after the
@@ -149,6 +157,7 @@ Tell the user, in short:
 - What was added and which existing tools were kept, migrated or removed.
 - Every threshold that differs from the defaults above, its measured value and its target.
 - Every suppression added and why.
+- Whether the optional Claude Code hook was offered, and installed or declined.
 - That everyone who commits needs the pinned gitleaks binary (the hook prints the install
   command when it is missing), and any secret found in the history, which must be rotated.
 - Every advisory the dependency audit found, and for each the upgrade made or, when no fix
@@ -250,6 +259,8 @@ run fails, add tests that kill the listed survivors; never lower the minimum to 
   "javascript", "jsx", "python"]`), run it from `pnpm metrics:jscpd`, and drop the `jscpd`
   hook from `.pre-commit-config.yaml`.
 - husky runs gitleaks, so drop the `gitleaks` hook from `.pre-commit-config.yaml` too.
+- The optional Claude Code hooks share one root `.claude/settings.json`: append both
+  `PostToolUse` entries. Each script skips the other language's files.
 - One `verify.yml` with two jobs, `typescript` and `python`, each taken from its template.
   Keep the jscpd new-clones step, and the gitleaks install and commit-scan steps, in one job
   only (the `python` job needs no gitleaks once its hook is dropped). Keep the dependency
