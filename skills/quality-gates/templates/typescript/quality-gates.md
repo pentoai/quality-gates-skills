@@ -9,6 +9,7 @@ say a change is done.
 | Secrets | gitleaks (pinned in `.husky/pre-commit`; CI scans the new commits) | a staged change or a new commit adds a key, token or password |
 | Format, lint, import order | `pnpm lint` (Biome; `pnpm lint:fix` writes fixes) | any Biome error |
 | Focused and skipped tests | `pnpm lint` (Biome `noFocusedTests`, `noSkippedTests`) | a test has `.only`, `.skip`, `.fixme`, `xit` or `xdescribe` |
+| Tests without assertions | `pnpm test` (Vitest `expect.requireAssertions` in `vitest.config.ts`) | a test finishes without running an `expect(...)` matcher: `expected any number of assertion, but got none` |
 | Suppressions | `pnpm lint` (Biome `noTsIgnore`) and `pnpm metrics:ts-directives` (in `metrics:check`) | a `@ts-ignore` or `@ts-nocheck`, or a `@ts-expect-error` with no description; it prints `path:line` |
 | TODO comments | `pnpm metrics:todo-check` (`scripts/todo-check.ts`, in `metrics:check`) | a `TODO`, `FIXME`, `XXX` or `HACK` comment, test files included, has no `#123` or `http(s)://` link on the same line; it prints `path:line` |
 | Types | `pnpm typecheck` | any `tsc` error |
@@ -46,6 +47,11 @@ runner drop the rest of the suite; a skipped test silently stops testing. TypeSc
 every skip because `it.skip` cannot carry a reason; the Python template accepts a skip only
 with `reason=`, which pytest prints. For a test that cannot run on some platform, use
 `it.skipIf(<real runtime condition>)`.
+
+Test without an assertion: assert what the code returns or changes, or delete the test. A test
+that only runs the code raises coverage and proves nothing. Only Vitest's `expect` counts, also
+inside a helper the test calls. Never pass with `expect(true).toBe(true)`, a matcher that cannot
+fail, or by turning `requireAssertions` off.
 
 Suppression: fix the type error, never silence it. `@ts-ignore` and `@ts-nocheck` are
 refused. Where an error is truly expected (a test that passes a wrong type on purpose, a wrong

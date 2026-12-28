@@ -12,6 +12,10 @@ the same `ruff check` the pre-commit hook runs.
 `reason=` and must be refused by the `test-skips` hook; `test_skip_with_reason.py` gives the
 reason and must commit.
 
+`assertions/` holds the test-assertion cases. `test_no_assertion.py` runs `greet` and asserts
+nothing, so the `test-assertions` hook must refuse it; `test_with_assertion.py` holds the same
+test with an `assert` and one with `pytest.raises`, and must commit.
+
 `suppressions/` holds the suppression cases. `noqa_bare.py` (`PGH004`), `type_ignore_bare.py`
 (`PGH003`) and `noqa_unused.py` (`RUF100`) are each copied into `src/demo_app/` and must be
 refused at commit; `test_coded_suppressions.py` uses `# noqa: E722` with a reason and

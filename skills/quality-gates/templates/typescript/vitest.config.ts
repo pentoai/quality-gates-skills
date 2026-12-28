@@ -12,6 +12,8 @@ export default defineConfig({
 	test: {
 		environment: "node",
 		passWithNoTests: true,
+		// A test that asserts nothing raises coverage and proves nothing, so it fails.
+		expect: { requireAssertions: true },
 		exclude: [
 			...configDefaults.exclude,
 			".agents/**",

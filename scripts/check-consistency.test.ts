@@ -149,6 +149,33 @@ for (const gate of ["Focused tests", "Skipped tests"]) {
 	});
 }
 
+test("fails naming Tests without assertions when its remediation row is missing", () => {
+	const result = runCheck(validFiles, {
+		[calibration]: (text) =>
+			text.replace(/^\| Tests without assertions \| Vitest: .*\n/m, ""),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /gate "Tests without assertions" has no row/);
+});
+
+test("fails when vitest.config.ts turns requireAssertions off", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/typescript/vitest.config.ts": (text) =>
+			text.replace("requireAssertions: true", "requireAssertions: false"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /typescript\.md: documents requireAssertions/);
+});
+
+test("fails when the test-assertions hook does not run its script", () => {
+	const result = runCheck(validFiles, {
+		"skills/quality-gates/templates/python/.pre-commit-config.yaml": (text) =>
+			text.replace("scripts/check_test_assertions.py", "scripts/other.py"),
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /python\.md: documents test-assertions/);
+});
+
 const tsVerify =
 	"skills/quality-gates/templates/typescript/github/workflows/verify.yml";
 

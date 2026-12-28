@@ -59,6 +59,15 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Ruff's PT rules check how a test asserts, not that it does, so a small AST script refuses
+      # a test with no assertion: it raises coverage and proves nothing.
+      - id: test-assertions
+        name: test assertions (every test asserts something)
+        entry: uv run python scripts/check_test_assertions.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: pytest
         name: pytest (tests and coverage)
         entry: uv run pytest -q

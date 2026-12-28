@@ -29,6 +29,7 @@ system Node when there is one and downloads one otherwise).
 | `scripts/check_pr_size.py` | `scripts/check_pr_size.py` | nothing |
 | `scripts/check_new_deps.py` | `scripts/check_new_deps.py` | nothing |
 | `scripts/check_test_skips.py` | `scripts/check_test_skips.py` | the `test-skips` hook's paths when tests are not in `tests/` |
+| `scripts/check_test_assertions.py` | `scripts/check_test_assertions.py` | the `test-assertions` hook's paths when tests are not in `tests/` |
 | `scripts/check_todos.py` | `scripts/check_todos.py` | nothing |
 | `github/workflows/verify.yml` | `.github/workflows/verify.yml` | default branch |
 | `quality-gates.md` | append to `AGENTS.md` / `CLAUDE.md` | nothing |
@@ -220,6 +221,31 @@ takes no reason the runner keeps, and Biome's `noSkippedTests` cannot require on
 TypeScript skip is always unexplained, while a pytest marker carries its reason where it is
 read. pytest has no `.only`: focusing is a command-line choice (`-k`, a path), so nothing can
 be left focused in a commit.
+
+## Tests without assertions
+
+Agents write tests that run the code and assert nothing: coverage goes up and no behaviour is
+checked. The `test-assertions` hook runs `scripts/check_test_assertions.py`, which parses the
+`test_*.py` and `*_test.py` files under `tests/` and refuses every test pytest collects that
+has none of:
+
+- an `assert` (one on a constant, `assert True`, does not count);
+- `pytest.raises`, `warns`, `deprecated_call`, `fail`, `RaisesGroup` or `RaisesExc`;
+- a call whose name starts with `assert`: a helper (`assert_valid(order)`), a mock
+  (`send.assert_called_once()`), `self.assertEqual(...)`;
+- a Playwright matcher (`expect(page).to_have_title(...)`).
+
+It prints `tests/test_x.py:4: test_greet_runs has no assertion` for each one and exits 1. The
+fix is a real assertion on what the code returns, raises or changes, or deleting the test. The
+script does not follow calls, so a helper that asserts under another name (`check_order`) is
+not seen: name it `assert_order`. It cannot tell a weak assertion from a good one; mutation
+testing (below) does.
+
+Ruff has no rule for this: its `PT` rules check how a test asserts (`PT011`, a `pytest.raises`
+that is too broad), not that it does. The script needs no dependency. When tests live
+elsewhere, pass the paths to the hook entry
+(`uv run python scripts/check_test_assertions.py tests src/your_package`). On an existing
+codebase, follow `references/calibration.md` §3.
 
 ## TODO comments
 
@@ -431,6 +457,7 @@ With the project in `backend/`:
   pre-commit passes still resolve, and Ruff finds `backend/pyproject.toml` from each file.
 - Repo-wide hooks: `entry: uv run --directory backend mypy` (and the same for pytest,
   complexipy, vulture, deptry, `python scripts/check_test_skips.py`,
+  `python scripts/check_test_assertions.py`,
   `python scripts/check_todos.py` and `python scripts/check_file_length.py`), so each tool runs
   inside the project and reads its config.
 - When a root `package.json` uses husky, `.husky/pre-commit` ends with

@@ -233,6 +233,31 @@ it.only("greet names the person", () => {
 });'
 TS_SKIPPED="${TS_FOCUSED/it.only/it.skip}"
 
+# Tests without assertions (vitest.config.ts expect.requireAssertions; the test-assertions hook,
+# scripts/check_test_assertions.py): a test that only runs the code is refused with the tool's
+# message, and the same test with an assertion commits.
+TS_NO_ASSERTION='import { it } from "vitest";
+import { greet } from "./greet.js";
+
+it("greet runs", () => {
+	greet("Ada");
+});'
+TS_WITH_ASSERTION='import { expect, it } from "vitest";
+import { greet } from "./greet.js";
+
+it("greet runs", () => {
+	expect(greet("Ada")).toContain("Ada");
+});'
+assert_test_assertions() { # <repo> <test file> <text without> <text with> <message>
+	local repo="$1" file="$2" with="$4" message="$5"
+	assert_bad_commit_refused "$repo" "$file" "$3" "$message"
+	cd "$repo"
+	printf '%s\n' "$with" > "$file"
+	git add "$file"
+	git commit -q -m "Add a test that asserts" || fail "the test with an assertion was refused in $file"
+	echo "accepted as expected: a test with an assertion in $file"
+}
+
 # Type-checker suppressions: `@ts-ignore` is refused by Biome (noTsIgnore, with its fix off so
 # lint-staged cannot rewrite it), `@ts-nocheck` and a bare `@ts-expect-error` by
 # scripts/ts-directives.ts in `metrics:check`, which names path:line. A described
@@ -727,6 +752,9 @@ test_typescript() {
 	step "typescript: a committed it.only and it.skip are refused"
 	assert_bad_commit_refused "$repo" src/lib/focused.test.ts "$TS_FOCUSED" noFocusedTests
 	assert_bad_commit_refused "$repo" src/lib/skipped.test.ts "$TS_SKIPPED" noSkippedTests
+	step "typescript: a test with no assertion is refused, one with an assertion commits"
+	assert_test_assertions "$repo" src/lib/assertions.test.ts "$TS_NO_ASSERTION" "$TS_WITH_ASSERTION" \
+		"expected any number of assertion, but got none"
 	step "typescript: @ts-ignore, @ts-nocheck and a bare @ts-expect-error are refused, a described one commits"
 	assert_ts_directives "$repo"
 	step "typescript: TODO, FIXME, XXX and HACK without an issue reference are refused, TODO(#123): and a URL commit"
@@ -777,6 +805,11 @@ test_python() {
 	assert_file_length "$repo" file-length.toml src/demo_app/long.py "#"
 	step "python: a skip without reason= is refused, one with reason= commits"
 	assert_py_skips "$repo"
+	step "python: a test with no assertion is refused, one with an assertion commits"
+	assert_test_assertions "$repo" tests/test_assertions.py \
+		"$(cat "$PY_VIOLATIONS_DIR/assertions/test_no_assertion.py")" \
+		"$(cat "$PY_VIOLATIONS_DIR/assertions/test_with_assertion.py")" \
+		"tests/test_assertions.py:4: test_greet_runs has no assertion"
 	step "python: bare and unused suppressions are refused, coded ones commit"
 	assert_py_suppressions "$repo"
 	step "python: TODO, FIXME, XXX and HACK without an issue reference are refused, TODO(#123): and a URL commit"
