@@ -18,7 +18,9 @@
  *    docs (`TODO`, `FIXME`, ... or `HACK`), and each doc names the `#123` reference form;
  * 10. the optional mutation testing pins agree: every `@stryker-mutator/<pkg>@x.y.z` in the
  *    docs equals `mutation-package-fragment.json`, and every `mutmut==x.y.z` equals
- *    `mutmut-fragment.toml`.
+ *    `mutmut-fragment.toml`;
+ * 11. the gate on tests without assertions (Vitest `requireAssertions`, the `test-assertions`
+ *    hook) is in its template exactly when the docs name it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -708,6 +710,33 @@ function checkMutationPins(): void {
 	}
 }
 
+// 11. Tests without assertions.
+
+function checkTestAssertions(): void {
+	const shared = [`${skill}/SKILL.md`, `${skill}/references/calibration.md`];
+	const vitest = read(`${templates}/typescript/vitest.config.ts`);
+	expectDocumented(
+		"requireAssertions",
+		/^\s*expect: \{ requireAssertions: true \},$/m.test(vitest),
+		[
+			...shared,
+			"README.md",
+			`${skill}/references/typescript.md`,
+			`${templates}/typescript/quality-gates.md`,
+		],
+	);
+	const hooks = read(`${templates}/python/.pre-commit-config.yaml`);
+	expectDocumented(
+		"test-assertions",
+		/^\s*entry: uv run python scripts\/check_test_assertions\.py$/m.test(hooks),
+		[
+			...shared,
+			`${skill}/references/python.md`,
+			`${templates}/python/quality-gates.md`,
+		],
+	);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -724,6 +753,7 @@ checkSuppressions();
 checkDiffCoverage();
 checkTodoTags();
 checkMutationPins();
+checkTestAssertions();
 
 for (const problem of problems) console.error(problem);
 console.log(`Consistency check: ${problems.length} problem(s).`);
